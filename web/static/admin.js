@@ -374,15 +374,16 @@
 
   // ---------- 图标 ----------
 
-  async function busy(fn) {
-    const btns = [$('#btn-icon-fetch'), $('#btn-icon-upload')];
-    const label = btns[0].textContent;
+  // btn 是显示“处理中”的按钮，默认是“获取”
+  async function busy(fn, btn = $('#btn-icon-fetch')) {
+    const btns = [$('#btn-icon-fetch'), $('#btn-icon-site'), $('#btn-icon-upload')];
+    const label = btn.textContent;
     btns.forEach(b => { b.disabled = true; });
-    btns[0].textContent = '处理中…';
+    btn.textContent = '处理中…';
     try { await fn(); } catch (e) { toast(e.message, true); }
     finally {
       btns.forEach(b => { b.disabled = false; });
-      btns[0].textContent = label;
+      btn.textContent = label;
     }
   }
 
@@ -430,7 +431,17 @@
     throw lastErr || new Error('获取失败');
   }
 
+  // 浏览器受跨域限制读不到别的网站的页面，只能由服务器去抓
+  async function fetchSiteIcon() {
+    const u = $('#l-url').value.trim();
+    if (!u) throw new Error('请先填写地址');
+    if (!/^https?:\/\//i.test(u)) throw new Error('地址需要以 http:// 或 https:// 开头');
+    const r = await api('POST', '/api/icons/site', { url: u });
+    setIcon(r.icon);
+  }
+
   $('#btn-icon-fetch').addEventListener('click', () => busy(fetchIcon));
+  $('#btn-icon-site').addEventListener('click', e => busy(fetchSiteIcon, e.currentTarget));
   $('#l-icon-input').addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); busy(fetchIcon); }
   });

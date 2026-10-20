@@ -4,15 +4,19 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -123,6 +127,181 @@ func (ic *Icons) Fetch(ctx context.Context, raw string) (string, error) {
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxIconSize+1))
 	if err != nil {
 		return "", fmt.Errorf("下载失败：%v", err)
+	}
+	return ic.Save(b)
+}
+
+// ---------- 从网站获取图标 ----------
+
+const (
+	maxPageSize  = 1 << 20
+	maxSiteTries = 6
+)
+
+var (
+	errBadSiteURL = errors.New("链接地址无效，需要以 http:// 或 https:// 开头")
+	errNoSiteIcon = errors.New("没在该网站找到可用的图标")
+
+	commentPattern = regexp.MustCompile(`(?s)<!--.*?-->`)
+	tagPattern     = regexp.MustCompile(`(?is)<(link|base)\b[^>]*>`)
+	attrPattern    = regexp.MustCompile(`(?s)([a-zA-Z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))`)
+	sizePattern    = regexp.MustCompile(`(\d+)[xX](\d+)`)
+)
+
+// FetchSite 找出网页声明的图标并保存。按清晰度依次尝试，最后退回到站点根目录的 /favicon.ico。
+func (ic *Icons) FetchSite(ctx context.Context, raw string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return "", errBadSiteURL
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	// 网页打不开也不直接放弃，有些站点首页需要登录，但 favicon.ico 还能拿到
+	page, base, pageErr := ic.fetchPage(ctx, u)
+	cands := siteIcons(page, base)
+	cands = append(cands,
+		(&url.URL{Scheme: base.Scheme, Host: base.Host, Path: "/favicon.ico"}).String(),
+		(&url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/favicon.ico"}).String())
+
+	seen := map[string]bool{}
+	tries := 0
+	for _, c := range cands {
+		if seen[c] || tries >= maxSiteTries {
+			continue
+		}
+		seen[c] = true
+		tries++
+		var name string
+		if strings.HasPrefix(c, "data:") {
+			name, err = ic.saveDataURL(c)
+		} else {
+			name, err = ic.Fetch(ctx, c)
+		}
+		if err == nil {
+			return name, nil
+		}
+	}
+	if pageErr != nil {
+		return "", pageErr
+	}
+	return "", errNoSiteIcon
+}
+
+// fetchPage 下载网页，返回 <head> 部分和跳转之后的最终地址。
+func (ic *Icons) fetchPage(ctx context.Context, u *url.URL) (string, *url.URL, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return "", u, err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; my-navs)")
+	req.Header.Set("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8")
+	resp, err := ic.client.Do(req)
+	if err != nil {
+		return "", u, fmt.Errorf("访问网站失败：%v", err)
+	}
+	defer resp.Body.Close()
+	// 非 200 的页面（比如登录页、404）里也可能有图标声明，照样解析
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxPageSize))
+	page := string(b)
+	if i := strings.Index(strings.ToLower(page), "</head>"); i >= 0 {
+		page = page[:i]
+	}
+	return page, resp.Request.URL, nil
+}
+
+// siteIcons 从网页的 <link> 标签里提取图标地址，按清晰度从高到低排列。
+func siteIcons(page string, base *url.URL) []string {
+	type cand struct {
+		url   string
+		score int
+	}
+	var cands []cand
+	page = commentPattern.ReplaceAllString(page, "")
+	for _, m := range tagPattern.FindAllStringSubmatch(page, -1) {
+		attrs := map[string]string{}
+		for _, a := range attrPattern.FindAllStringSubmatch(m[0], -1) {
+			attrs[strings.ToLower(a[1])] = html.UnescapeString(a[2] + a[3] + a[4])
+		}
+		href := strings.TrimSpace(attrs["href"])
+		if href == "" {
+			continue
+		}
+		if strings.EqualFold(m[1], "base") {
+			if b, err := base.Parse(href); err == nil {
+				base = b
+			}
+			continue
+		}
+		score := iconScore(strings.Fields(strings.ToLower(attrs["rel"])), attrs["sizes"], attrs["type"], href)
+		if score == 0 {
+			continue
+		}
+		if strings.HasPrefix(href, "data:") {
+			cands = append(cands, cand{href, score})
+			continue
+		}
+		ref, err := base.Parse(href)
+		if err != nil || (ref.Scheme != "http" && ref.Scheme != "https") {
+			continue
+		}
+		cands = append(cands, cand{ref.String(), score})
+	}
+	slices.SortStableFunc(cands, func(a, b cand) int { return b.score - a.score })
+	urls := make([]string, len(cands))
+	for i, c := range cands {
+		urls[i] = c.url
+	}
+	return urls
+}
+
+// iconScore 估计图标的清晰度，0 表示不是图标。
+// apple-touch-icon 通常 180px，排在最前；其次是 SVG；普通图标按声明的尺寸排，没写尺寸的当作 16px。
+func iconScore(rel []string, sizes, typ, href string) int {
+	var apple, plain bool
+	for _, r := range rel {
+		switch r {
+		case "apple-touch-icon", "apple-touch-icon-precomposed":
+			apple = true
+		case "icon":
+			plain = true
+		}
+	}
+	size := 0
+	for _, m := range sizePattern.FindAllStringSubmatch(sizes, -1) {
+		if n, _ := strconv.Atoi(m[1]); n > size {
+			size = n
+		}
+	}
+	svg := strings.Contains(typ, "svg") || strings.HasSuffix(strings.ToLower(strings.SplitN(href, "?", 2)[0]), ".svg")
+	switch {
+	case apple:
+		return 3000 + size
+	case plain && svg:
+		return 2000
+	case plain:
+		return 1000 + max(size, 16)
+	}
+	return 0
+}
+
+// saveDataURL 保存网页里以 data: 内联的图标。
+func (ic *Icons) saveDataURL(s string) (string, error) {
+	meta, payload, ok := strings.Cut(strings.TrimPrefix(s, "data:"), ",")
+	if !ok {
+		return "", errBadImage
+	}
+	var b []byte
+	var err error
+	if strings.HasSuffix(strings.ToLower(meta), ";base64") {
+		b, err = base64.StdEncoding.DecodeString(strings.TrimSpace(payload))
+	} else {
+		var p string
+		p, err = url.PathUnescape(payload)
+		b = []byte(p)
+	}
+	if err != nil {
+		return "", errBadImage
 	}
 	return ic.Save(b)
 }

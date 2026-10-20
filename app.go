@@ -77,6 +77,7 @@ func (a *App) Routes() http.Handler {
 	mux.Handle("PUT /api/data", a.require(RoleAdmin, a.apiPutData))
 	mux.Handle("POST /api/icons/upload", a.require(RoleAdmin, a.apiUploadIcon))
 	mux.Handle("POST /api/icons/fetch", a.require(RoleAdmin, a.apiFetchIcon))
+	mux.Handle("POST /api/icons/site", a.require(RoleAdmin, a.apiSiteIcon))
 	mux.Handle("GET /api/export", a.require(RoleAdmin, a.apiExport))
 	mux.Handle("POST /api/import", a.require(RoleAdmin, a.apiImport))
 	return a.secure(mux)
@@ -372,6 +373,29 @@ func (a *App) apiFetchIcon(w http.ResponseWriter, r *http.Request) {
 		status := http.StatusBadGateway
 		var rs remoteStatusError
 		if errors.As(err, &rs) || errors.Is(err, errBadImage) {
+			status = http.StatusUnprocessableEntity
+		}
+		writeError(w, status, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"icon": name})
+}
+
+func (a *App) apiSiteIcon(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		URL string `json:"url"`
+	}
+	if err := decodeJSON(w, r, &req, 4<<10); err != nil {
+		writeError(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	name, err := a.icons.FetchSite(r.Context(), req.URL)
+	if err != nil {
+		status := http.StatusBadGateway
+		switch {
+		case errors.Is(err, errBadSiteURL):
+			status = http.StatusBadRequest
+		case errors.Is(err, errNoSiteIcon):
 			status = http.StatusUnprocessableEntity
 		}
 		writeError(w, status, err.Error())
