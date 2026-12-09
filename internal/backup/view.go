@@ -1,5 +1,14 @@
 package backup
 
+import "time"
+
+func displayTime(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.Local().Format(time.DateTime)
+}
+
 type clientTask struct {
 	ID                                                          int64
 	Name, Source, Provider, Bucket, Region, Class, Prefix, Cron string
@@ -37,10 +46,16 @@ type clientRun struct {
 }
 
 func clientRunFrom(r backupRun) clientRun {
+	started, _ := time.Parse(time.RFC3339, r.Started)
+	ended, _ := time.Parse(time.RFC3339, r.Ended)
+	duration := "—"
+	if !started.IsZero() && !ended.Before(started) {
+		duration = ended.Sub(started).String()
+	}
 	return clientRun{
-		ID: r.ID, TaskID: r.TaskID, Trigger: r.Trigger, Started: r.Started,
-		Ended: r.Ended, Status: r.Status, Message: r.Message, Key: r.Key,
-		Duration: r.Duration(), Bytes: r.Bytes, Deleted: r.Deleted,
+		ID: r.ID, TaskID: r.TaskID, Trigger: r.Trigger, Started: displayTime(started),
+		Ended: displayTime(ended), Status: r.Status, Message: r.Message, Key: r.Key,
+		Duration: duration, Bytes: r.Bytes, Deleted: r.Deleted,
 	}
 }
 
@@ -71,7 +86,7 @@ func (v backupView) clientView() clientView {
 	out := clientView{Error: v.Error, Notice: v.Notice, CopyFrom: v.CopyFrom,
 		Older: v.Older, Runs: clientRuns(v.Runs), Tasks: make([]clientRow, 0, len(v.Tasks))}
 	for _, row := range v.Tasks {
-		out.Tasks = append(out.Tasks, clientRow{clientTaskFrom(row.backupTask), row.Next, clientRuns(row.Recent)})
+		out.Tasks = append(out.Tasks, clientRow{clientTaskFrom(row.backupTask), displayTime(row.Next), clientRuns(row.Recent)})
 	}
 	if v.Edit != nil {
 		edit := clientTaskFrom(*v.Edit)

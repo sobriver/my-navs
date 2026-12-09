@@ -106,6 +106,10 @@ func TestDisplayHelpers(t *testing.T) {
 }
 
 func TestBackupAdminAndHistory(t *testing.T) {
+	originalLocal := time.Local
+	time.Local = time.FixedZone("CST", 8*60*60)
+	t.Cleanup(func() { time.Local = originalLocal })
+
 	dir := t.TempDir()
 	s, err := navigation.OpenSQLiteStore(filepath.Join(dir, "navs.db"), filepath.Join(dir, "navs.json"))
 	if err != nil {
@@ -269,11 +273,19 @@ func TestBackupAdminAndHistory(t *testing.T) {
 			t.Fatal(w.Code, w.Body.String())
 		}
 	}
+	if _, err := s.Database().Exec(`UPDATE backup_runs SET started=?, ended=? WHERE task_id=1 AND id=2`,
+		"2026-12-09T18:50:00Z", "2026-12-09T18:50:03Z"); err != nil {
+		t.Fatal(err)
+	}
 	w = request("GET", "/admin/backups?history=1&run=2&format=json", "", auth.RoleAdmin)
-	for _, want := range []string{"照片", "排队中", "跳过", "手动", "该任务已在排队或运行"} {
+	for _, want := range []string{"照片", "排队中", "跳过", "手动", "该任务已在排队或运行",
+		`"Started":"2026-12-10 02:50:00"`, `"Ended":"2026-12-10 02:50:03"`, `"Duration":"3s"`, `"Ended":""`} {
 		if w.Code != 200 || !strings.Contains(w.Body.String(), want) {
 			t.Fatal(w.Code, w.Body.String())
 		}
+	}
+	if !regexp.MustCompile(`"Next":"\d{4}-\d{2}-\d{2} 03:00:00"`).MatchString(w.Body.String()) {
+		t.Fatal("下次执行应显示本地时间且不带时区标识", w.Body.String())
 	}
 	if w := request("POST", "/admin/backups", "action=delete&id=1", auth.RoleUser); w.Code != 303 {
 		t.Fatal("普通用户不能删除备份任务", w.Code)

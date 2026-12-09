@@ -115,8 +115,8 @@ function RunDetail({ run }: { run: Run }) {
   return <>
     <dl className="run-detail">
       <dt>触发方式</dt><dd>{run.Trigger}</dd>
-      <dt>开始（UTC）</dt><dd>{run.Started || '—'}</dd>
-      <dt>结束（UTC）</dt><dd>{run.Ended || '—'}</dd>
+      <dt>开始</dt><dd>{run.Started || '—'}</dd>
+      <dt>结束</dt><dd>{run.Ended || '—'}</dd>
       <dt>耗时</dt><dd>{run.Duration}</dd>
       <dt>对象路径</dt><dd>{run.Key || '—'}{run.Deleted ? '（已轮换）' : ''}</dd>
       <dt>压缩大小</dt><dd>{run.Bytes ? run.Bytes.toLocaleString('zh-CN') + ' 字节' : '—'}</dd>

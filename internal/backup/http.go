@@ -14,7 +14,7 @@ import (
 
 type backupListRow struct {
 	backupTask
-	Next   string
+	Next   time.Time
 	Recent []backupRun
 }
 
@@ -27,15 +27,6 @@ type backupView struct {
 	Runs                 []backupRun
 	Detail               *backupRun
 	Older                int64
-}
-
-func (r backupRun) Duration() string {
-	start, _ := time.Parse(time.RFC3339, r.Started)
-	end, _ := time.Parse(time.RFC3339, r.Ended)
-	if start.IsZero() || end.Before(start) {
-		return "—"
-	}
-	return end.Sub(start).String()
 }
 
 func (b *Service) runs(task, before, run int64, limit int) ([]backupRun, error) {
@@ -109,7 +100,7 @@ func (a pageHandler) renderBackup(w http.ResponseWriter, v backupView, edit, his
 	for _, t := range tasks {
 		row := backupListRow{backupTask: t}
 		if s, err := t.schedule(); err == nil {
-			row.Next = s.Next(time.Now()).Format("2006-01-02 15:04 MST")
+			row.Next = s.Next(time.Now())
 		}
 		row.Recent, err = a.service.runs(t.ID, 0, 0, 3)
 		if err != nil {

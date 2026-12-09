@@ -20,7 +20,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
 
 # MariaDB 导出使用 Alpine 3.23 提供的 MariaDB 11.4 客户端。
 FROM alpine:3.23
-RUN apk add --no-cache ca-certificates mariadb-client
+RUN apk add --no-cache ca-certificates mariadb-client tzdata
 COPY --from=build /out/my-navs /my-navs
 COPY --from=build --chown=65532:65532 /out/data /data
 USER 65532:65532
