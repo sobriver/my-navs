@@ -76,7 +76,14 @@ func (a *App) Routes() http.Handler {
 	mux.HandleFunc("POST /login", a.loginSubmit)
 	mux.HandleFunc("POST /logout", a.logout)
 
-	mux.Handle("GET /{$}", a.require(auth.RoleUser, a.indexPage))
+	if a.cfg.HomePage == "/admin/backups" {
+		mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "/admin/backups", http.StatusSeeOther)
+		})
+	} else {
+		mux.Handle("GET /{$}", a.require(auth.RoleUser, a.indexPage))
+	}
+	mux.Handle("GET /navigation", a.require(auth.RoleUser, a.indexPage))
 	mux.Handle("GET /icons/{name}", a.require(auth.RoleUser, a.icons.Serve))
 
 	mux.Handle("GET /admin", a.require(auth.RoleAdmin, a.adminPage))

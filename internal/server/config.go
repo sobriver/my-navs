@@ -11,6 +11,7 @@ import (
 
 type Config struct {
 	SiteTitle     string
+	HomePage      string
 	NavPassword   string
 	AdminPassword string
 	SessionTTL    time.Duration
@@ -23,6 +24,7 @@ type Config struct {
 func loadConfig() (*Config, error) {
 	c := &Config{
 		SiteTitle:     envOr("SITE_TITLE", "我的导航"),
+		HomePage:      envOr("HOME_PAGE", "/"),
 		NavPassword:   os.Getenv("NAV_PASSWORD"),
 		AdminPassword: os.Getenv("ADMIN_PASSWORD"),
 		ListenHost:    os.Getenv("LISTEN_HOST"),
@@ -32,6 +34,9 @@ func loadConfig() (*Config, error) {
 	}
 	if c.NavPassword == "" {
 		return nil, errors.New("必须设置环境变量 NAV_PASSWORD")
+	}
+	if c.HomePage != "/" && c.HomePage != "/admin/backups" {
+		return nil, fmt.Errorf("HOME_PAGE 无效：%q，请使用 / 或 /admin/backups", c.HomePage)
 	}
 	if c.AdminPassword == "" {
 		c.AdminPassword = c.NavPassword

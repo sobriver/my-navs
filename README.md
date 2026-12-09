@@ -59,6 +59,7 @@ docker compose pull && docker compose up -d
 | `NAV_PASSWORD` | 访问密码，**必填** | |
 | `ADMIN_PASSWORD` | 后台密码；不设则与访问密码相同 | 同 `NAV_PASSWORD` |
 | `SITE_TITLE` | 页面标题 | `我的导航` |
+| `HOME_PAGE` | 首页地址，支持 `/`（导航页）或 `/admin/backups`（备份管理）；导航页始终可通过 `/navigation` 访问 | `/` |
 | `SESSION_DAYS` | 登录有效天数，经常访问会自动续期 | `30` |
 | `TRUST_PROXY` | 前面有反代时设为 `true`，登录限流才能拿到真实 IP | `false` |
 | `HTTPS_PROXY` | 服务器访问不了 GitHub / jsDelivr 时，下载图标走的代理 | |

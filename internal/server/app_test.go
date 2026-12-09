@@ -33,6 +33,63 @@ func TestSafeNext(t *testing.T) {
 	}
 }
 
+func TestConfiguredHomePage(t *testing.T) {
+	t.Setenv("NAV_PASSWORD", "visitor")
+	for _, tc := range []struct {
+		home  string
+		want  string
+		valid bool
+	}{{"", "/", true}, {"/admin/backups", "/admin/backups", true}, {"//example.com", "", false}} {
+		t.Setenv("HOME_PAGE", tc.home)
+		cfg, err := loadConfig()
+		if !tc.valid {
+			if err == nil {
+				t.Fatal("应拒绝无效首页地址")
+			}
+			continue
+		}
+		if err != nil || cfg.HomePage != tc.want {
+			t.Fatalf("首页配置 %q：%v", tc.home, err)
+		}
+	}
+	dir := t.TempDir()
+	store, err := navigation.OpenSQLiteStore(filepath.Join(dir, "navs.db"), filepath.Join(dir, "navs.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Database().Close()
+	sessions := auth.New("visitor", "admin", time.Hour, false, []byte("0123456789abcdef0123456789abcdef"))
+	app, err := NewApp(&Config{SiteTitle: "Test", HomePage: "/admin/backups"}, store, sessions, icons.NewIcons(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := backup.New(store.Database(), dir, dir, make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.backup = b
+	handler := app.Routes()
+	request := httptest.NewRecorder()
+	handler.ServeHTTP(request, httptest.NewRequest("GET", "/", nil))
+	if request.Code != 303 || request.Header().Get("Location") != "/admin/backups" {
+		t.Fatalf("首页跳转失败：%d %s", request.Code, request.Header().Get("Location"))
+	}
+	request = httptest.NewRecorder()
+	handler.ServeHTTP(request, httptest.NewRequest("GET", "/admin/backups", nil))
+	if request.Code != 303 || !strings.HasPrefix(request.Header().Get("Location"), "/login?") {
+		t.Fatal("备份管理应要求管理员登录")
+	}
+	r := httptest.NewRequest("GET", "/navigation", nil)
+	cookie := httptest.NewRecorder()
+	sessions.SetCookie(cookie, r, auth.RoleUser)
+	r.AddCookie(cookie.Result().Cookies()[0])
+	request = httptest.NewRecorder()
+	handler.ServeHTTP(request, r)
+	if request.Code != 200 || !strings.Contains(request.Body.String(), `id="navigation-app"`) {
+		t.Fatal("导航页应能通过 /navigation 访问")
+	}
+}
+
 func TestDisplayHelpers(t *testing.T) {
 	for in, want := range map[string]string{
 		"http://192.168.1.10:8080":   "192.168.1.10:8080",
