@@ -1,0 +1,31 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "安装前端依赖",
+      "type": "shell",
+      "command": "npm",
+      "args": ["ci"],
+      "options": { "cwd": "${workspaceFolder}/frontend" },
+      "problemMatcher": []
+    },
+    {
+      "label": "构建前端",
+      "type": "npm",
+      "script": "build",
+      "path": "frontend",
+      "dependsOn": "安装前端依赖",
+      "problemMatcher": []
+    },
+    {
+      "label": "运行全部 Go 测试",
+      "type": "process",
+      "command": "go",
+      "args": ["test", "-count=1", "./..."],
+      "options": { "cwd": "${workspaceFolder}" },
+      "dependsOn": "构建前端",
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": []
+    }
+  ]
+}

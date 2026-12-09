@@ -1,4 +1,8 @@
 /data/
+/.local-dev/
+/frontend/node_modules/
+/internal/server/web/static/backup/react/
+/internal/server/web/static/react/
 .env
 /my-navs
 *.exe

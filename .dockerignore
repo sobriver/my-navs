@@ -6,3 +6,6 @@ data
 *.md
 *_test.go
 docker-compose.yml
+frontend/node_modules
+internal/server/web/static/backup/react
+internal/server/web/static/react

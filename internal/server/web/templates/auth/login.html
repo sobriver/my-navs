@@ -1,0 +1,12 @@
+{{define "login.html"}}<!doctype html>
+<html lang="zh-CN">
+<head>
+{{template "head" .}}
+<title>登录 · {{.Title}}</title>
+<script type="module" src="{{asset "react/login.js"}}"></script>
+</head>
+<body class="login-page">
+<div id="login-app" data-view="{{jsonData .}}"></div>
+<noscript>请启用 JavaScript。</noscript>
+</body>
+</html>{{end}}

@@ -1,0 +1,12 @@
+{{define "admin.html"}}<!doctype html>
+<html lang="zh-CN">
+<head>
+{{template "head" .}}
+<title>管理 · {{.Title}}</title>
+<script type="module" src="{{asset "react/admin.js"}}"></script>
+</head>
+<body class="admin-page">
+<div id="admin-app" data-view="{{jsonData .}}"></div>
+<noscript>请启用 JavaScript。</noscript>
+</body>
+</html>{{end}}

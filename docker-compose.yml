@@ -4,12 +4,15 @@ services:
     image: ghcr.io/sobriver/my-navs:latest
     container_name: my-navs
     restart: unless-stopped
+    stop_grace_period: 25s
     ports:
       # 前面有 Nginx / Caddy 反代时，改成 "127.0.0.1:8080:8080"，不要直接暴露到公网
       - "8080:8080"
     env_file: .env
     volumes:
       - ./data:/data
+      # 备份目录按需挂载，并在 .env 设置 BACKUP_ROOTS。
+      # - /srv/files:/backup-sources/files:ro
     # 正常运行只占 10MB 左右，这里只是上限
     mem_limit: 64m
     logging:

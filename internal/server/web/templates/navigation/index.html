@@ -1,0 +1,13 @@
+{{define "index.html"}}<!doctype html>
+<html lang="zh-CN">
+<head>
+{{template "head-meta" .}}
+<link rel="stylesheet" href="{{asset "navigation/portal.css"}}">
+<title>{{.Title}}</title>
+<script type="module" src="{{asset "react/navigation.js"}}"></script>
+</head>
+<body class="navigation-page">
+<div id="navigation-app" data-view="{{jsonData .}}"></div>
+<noscript>请启用 JavaScript。</noscript>
+</body>
+</html>{{end}}

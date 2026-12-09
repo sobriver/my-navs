@@ -1,0 +1,31 @@
+:root {
+  --bg: #f2f1ed;
+  --card: #fff;
+  --sunken: #e7e6e1;
+  --ink: #1b1b19;
+  --ink-2: #4a4945;
+  --muted: #77756d;
+  --line: #e2e0d9;
+  --line-strong: #cbc8bf;
+  --shadow: 0 1px 2px rgba(28,25,20,.06), 0 1px 1px rgba(28,25,20,.03);
+  --shadow-hover: 0 12px 24px -12px rgba(28,25,20,.25), 0 2px 4px rgba(28,25,20,.04);
+  --sans: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
+  color-scheme: light;
+}
+
+:root[data-mantine-color-scheme="dark"],
+:root:has(.portal[data-theme="dark"]) {
+  --bg: #121211;
+  --card: #1c1c1a;
+  --sunken: #272623;
+  --ink: #ebe9e3;
+  --ink-2: #c0beb7;
+  --muted: #a19d92;
+  --line: #33312e;
+  --line-strong: #403f3a;
+  --shadow: 0 1px 2px rgba(0,0,0,.4);
+  --shadow-hover: 0 12px 24px -12px rgba(0,0,0,.8);
+  --icon-outline: drop-shadow(0 0 1px rgba(255,255,255,.4));
+  color-scheme: dark;
+}

@@ -1,0 +1,38 @@
+.app-bar { background: var(--card); border-bottom: 1px solid var(--line); }
+.app-bar-inner, .workspace { width: min(1040px, calc(100% - 48px)); margin-inline: auto; }
+.app-bar-inner { min-height: 54px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.workspace { margin-block: 36px 56px; }
+.page-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+.page-heading h1 { font-size: clamp(1.5rem, 3vw, 2rem); letter-spacing: -.02em; }
+.page-heading p { margin-top: 5px; }
+.page-notice { margin-bottom: 16px; }
+.table-card { overflow: hidden; }
+.task-table th { color: var(--muted); background: var(--bg); font-size: .83rem; white-space: nowrap; }
+.task-table { --table-border-color: var(--line); --table-highlight-on-hover-color: var(--bg); }
+.task-table td { vertical-align: middle; }
+.break-text, .run-detail dd { overflow-wrap: anywhere; }
+.empty-state { min-height: 245px; display: grid; align-content: center; justify-items: center; text-align: center; gap: 12px; padding: 24px; }
+.editor { max-width: 880px; display: grid; gap: 20px; }
+.editor-section { margin: 0; min-width: 0; padding: 17px 22px 22px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); }
+.editor-section legend { padding-inline: 8px; font-size: 1rem; font-weight: 650; }
+.field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; }
+.run-detail { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 8px 14px; font-size: .875rem; }
+.run-detail dt { color: var(--mantine-color-dimmed); }
+.run-detail dd { margin: 0; }
+.history-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px; border-radius: 6px; }
+.history-row[aria-current="true"] { background: var(--mantine-color-default-hover); }
+@media (max-width: 760px) {
+  .app-bar-inner, .workspace { width: calc(100% - 32px); }
+  .workspace { margin-block: 24px 36px; }
+  .task-table, .task-table tbody { display: block; }
+  .task-table thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .task-table tr { display: block; padding: 12px 14px; }
+  .task-table tr + tr { border-top: 1px solid var(--mantine-color-default-border); }
+  .task-table td { display: grid; grid-template-columns: 74px minmax(0, 1fr); align-items: center; gap: 0 12px; padding: 5px 0; border: 0; }
+  .task-table td::before { content: attr(data-label); color: var(--mantine-color-dimmed); font-size: .8rem; grid-row: 1 / span 2; }
+  .task-table td > * { grid-column: 2; }
+}
+@media (max-width: 560px) {
+  .field-grid { grid-template-columns: 1fr; }
+  .editor-section { padding-inline: 14px; }
+}

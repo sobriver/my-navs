@@ -1,0 +1,12 @@
+{{define "backups.html"}}<!doctype html>
+<html lang="zh-CN">
+<head>
+{{template "head" .}}
+<title>备份管理 · {{.Title}}</title>
+<script type="module" src="{{asset "react/backup.js"}}"></script>
+</head>
+<body class="backup-page">
+<div id="backup-app" data-view="{{.Data}}"></div>
+<noscript>请启用 JavaScript。</noscript>
+</body>
+</html>{{end}}

@@ -1,0 +1,9 @@
+{{define "head-meta"}}<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="{{asset "shared/favicon.svg"}}" type="image/svg+xml">
+<link rel="stylesheet" href="{{asset "shared/theme.css"}}">{{end}}
+{{define "head"}}{{template "head-meta" .}}
+<link rel="stylesheet" href="{{asset "react/app.css"}}">{{end}}
