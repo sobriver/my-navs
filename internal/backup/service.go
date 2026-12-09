@@ -298,6 +298,9 @@ func (b *Service) enqueue(id int64, trigger string) error {
 	if n, _ := result.RowsAffected(); n == 0 {
 		return sql.ErrNoRows
 	}
+	if runID, err := result.LastInsertId(); err == nil {
+		log.Printf("备份已触发：任务ID=%d 执行ID=%d 触发=%s", id, runID, trigger)
+	}
 	select {
 	case b.wake <- struct{}{}:
 	default:
@@ -376,9 +379,10 @@ func (b *Service) worker(ctx context.Context) {
 		case <-b.wake:
 			for ctx.Err() == nil {
 				var id, taskID int64
+				var trigger string
 				var data []byte
-				err := b.db.QueryRow(`SELECT r.id,r.task_id,t.config FROM backup_runs r JOIN backup_tasks t ON t.id=r.task_id
-      WHERE r.status='排队中' ORDER BY r.id LIMIT 1`).Scan(&id, &taskID, &data)
+				err := b.db.QueryRow(`SELECT r.id,r.task_id,r.trigger,t.config FROM backup_runs r JOIN backup_tasks t ON t.id=r.task_id
+      WHERE r.status='排队中' ORDER BY r.id LIMIT 1`).Scan(&id, &taskID, &trigger, &data)
 				if errors.Is(err, sql.ErrNoRows) {
 					break
 				}
@@ -391,14 +395,20 @@ func (b *Service) worker(ctx context.Context) {
 					break
 				}
 				var t backupTask
+				started := time.Now()
 				if err = json.Unmarshal(data, &t); err == nil {
 					t.ID = taskID
+					log.Printf("备份开始：任务=%q 任务ID=%d 执行ID=%d 触发=%s", t.Name, taskID, id, trigger)
 					err = b.execute(ctx, t, id)
 				}
 				if err != nil {
+					err = b.storageError(t, err)
+					log.Printf("备份失败：任务=%q 任务ID=%d 执行ID=%d 触发=%s 耗时=%s 原因=%v", t.Name, taskID, id, trigger, time.Since(started).Round(time.Millisecond), err)
 					if _, updateErr := b.db.Exec("UPDATE backup_runs SET status='失败', ended=?,message=? WHERE id=?", backupTime(), err.Error(), id); updateErr != nil {
 						log.Printf("记录备份失败: %v", updateErr)
 					}
+				} else {
+					log.Printf("备份成功：任务=%q 任务ID=%d 执行ID=%d 触发=%s 耗时=%s", t.Name, taskID, id, trigger, time.Since(started).Round(time.Millisecond))
 				}
 			}
 		}
@@ -453,6 +463,7 @@ func (b *Service) execute(ctx context.Context, t backupTask, id int64) error {
 	message := ""
 	if err = b.prune(ctx, client, t, id, target); err != nil {
 		message = "旧备份清理失败，下次成功后重试：" + b.storageError(t, err).Error()
+		log.Printf("备份轮换：任务ID=%d 执行ID=%d %s", t.ID, id, message)
 	}
 	_, err = b.db.Exec("UPDATE backup_runs SET status='成功',ended=?,bytes=?,message=? WHERE id=?", backupTime(), size, message, id)
 	return err

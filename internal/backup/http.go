@@ -183,6 +183,7 @@ func (a pageHandler) backupAction(w http.ResponseWriter, r *http.Request) {
 		case err != nil:
 			a.backupError(w, err)
 		default:
+			log.Printf("备份任务已删除：任务ID=%d", id)
 			http.Redirect(w, r, "/admin/backups?deleted=1", http.StatusSeeOther)
 		}
 		return
@@ -269,7 +270,11 @@ func (a pageHandler) backupAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if id == 0 {
-		_, err = a.service.db.Exec("INSERT INTO backup_tasks(config) VALUES(?)", config)
+		var result sql.Result
+		result, err = a.service.db.Exec("INSERT INTO backup_tasks(config) VALUES(?)", config)
+		if err == nil {
+			id, _ = result.LastInsertId()
+		}
 	} else {
 		var result sql.Result
 		result, err = a.service.db.Exec("UPDATE backup_tasks SET config=? WHERE id=?", config, id)
@@ -284,6 +289,7 @@ func (a pageHandler) backupAction(w http.ResponseWriter, r *http.Request) {
 		a.backupError(w, err)
 		return
 	}
+	log.Printf("备份任务已保存：任务=%q 任务ID=%d 类型=%s", t.Name, id, t.kind())
 	http.Redirect(w, r, "/admin/backups?saved=1", http.StatusSeeOther)
 }
 

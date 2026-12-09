@@ -258,6 +258,7 @@ func (a *App) loginSubmit(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 
 	if d := a.auth.LoginBlocked(ip, now); d > 0 {
+		log.Printf("登录受限：客户端=%q", ip)
 		view.Error = fmt.Sprintf("尝试次数过多，请 %d 分钟后再试", int(d.Minutes())+1)
 		a.render(w, http.StatusTooManyRequests, "login.html", view)
 		return
@@ -278,6 +279,7 @@ func (a *App) loginSubmit(w http.ResponseWriter, r *http.Request) {
 
 	a.auth.ResetLoginFailures(ip)
 	a.auth.SetCookie(w, r, role)
+	log.Printf("登录成功：客户端=%q 权限=%v", ip, role)
 	if role < requiredRole(next) {
 		// 访问密码对了但要进后台，保留登录状态，提示换管理密码
 		view.Error = "这个密码没有后台权限，请输入管理密码"
@@ -289,6 +291,7 @@ func (a *App) loginSubmit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) logout(w http.ResponseWriter, r *http.Request) {
+	log.Printf("退出登录：客户端=%q", a.auth.ClientIP(r))
 	a.auth.ClearCookie(w, r)
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
@@ -359,6 +362,7 @@ func (a *App) apiPutData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.icons.GC(nd.IconSet())
+	log.Printf("导航数据已保存：版本=%d 分组数=%d 链接数=%d", nd.Version, len(nd.Groups), len(nd.Links))
 	writeJSON(w, http.StatusOK, nd)
 }
 
@@ -370,6 +374,7 @@ func (a *App) apiUploadIcon(w http.ResponseWriter, r *http.Request) {
 	}
 	name, err := a.icons.Save(b)
 	if err != nil {
+		log.Printf("上传图标失败：%v", err)
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -392,6 +397,7 @@ func (a *App) apiFetchIcon(w http.ResponseWriter, r *http.Request) {
 		if errors.As(err, &rs) || errors.Is(err, icons.ErrBadImage) {
 			status = http.StatusUnprocessableEntity
 		}
+		log.Printf("获取远程图标失败：状态=%d", status)
 		writeError(w, status, err.Error())
 		return
 	}
@@ -415,6 +421,7 @@ func (a *App) apiSiteIcon(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, icons.ErrNoSiteIcon):
 			status = http.StatusUnprocessableEntity
 		}
+		log.Printf("获取网站图标失败：状态=%d", status)
 		writeError(w, status, err.Error())
 		return
 	}
@@ -434,8 +441,11 @@ func (a *App) apiExport(w http.ResponseWriter, r *http.Request) {
 	for name := range d.IconSet() {
 		if b, err := a.icons.Read(name); err == nil {
 			bk.Icons[name] = b
+		} else {
+			log.Printf("导出导航时读取图标失败：文件=%q 错误=%v", name, err)
 		}
 	}
+	log.Printf("导航数据已导出：版本=%d 分组数=%d 链接数=%d 图标数=%d", d.Version, len(d.Groups), len(d.Links), len(bk.Icons))
 	filename := "my-navs-" + time.Now().Format("20060102-150405") + ".json"
 	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
 	writeJSON(w, http.StatusOK, bk)
@@ -456,6 +466,7 @@ func (a *App) apiImport(w http.ResponseWriter, r *http.Request) {
 	for name, b := range bk.Icons {
 		saved, err := a.icons.Save(b)
 		if err != nil {
+			log.Printf("导入导航时保存图标失败：%v", err)
 			writeError(w, http.StatusBadRequest, "图标 "+name+" 无效："+err.Error())
 			return
 		}
@@ -472,6 +483,7 @@ func (a *App) apiImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.icons.GC(nd.IconSet())
+	log.Printf("导航数据已导入：版本=%d 分组数=%d 链接数=%d 图标数=%d", nd.Version, len(nd.Groups), len(nd.Links), len(bk.Icons))
 	writeJSON(w, http.StatusOK, nd)
 }
 

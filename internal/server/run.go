@@ -74,7 +74,9 @@ func Run() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		srv.Shutdown(sctx)
+		if err := srv.Shutdown(sctx); err != nil {
+			log.Printf("HTTP 服务关闭失败：%v", err)
+		}
 	}()
 
 	log.Printf("my-navs 已启动，监听 :%s，数据目录 %s", cfg.Port, cfg.DataDir)
@@ -89,6 +91,7 @@ func Run() {
 	select {
 	case <-backupDone:
 	case <-time.After(17 * time.Second):
+		log.Print("备份任务关闭超时")
 	}
 	log.Print("已退出")
 }
