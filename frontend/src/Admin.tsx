@@ -1,9 +1,9 @@
 import { ActionIcon, Alert, Anchor, Button, Checkbox, FileButton, Group, Modal, NativeSelect, Paper, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useEffect, useRef, useState } from 'react';
 import type { DragEvent, FormEvent } from 'react';
-import { Archive, ArrowDown, ArrowUp, Download, Folder, Globe, ImageUp, Link, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
+import { ArrowDown, ArrowUp, Folder, Globe, ImageUp, Link, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { Icon } from './Icon';
-import { Header, LinkIcon, Logout, mount } from './shared';
+import { AdminHeader, LinkIcon, mount } from './shared';
 import type { LinkGroup, NavData, NavLink } from './shared';
 
 class APIError extends Error {
@@ -119,7 +119,7 @@ function LinkEditor({ link, groups, busy, saveError, onSave, onClose }: {
 
 type DragItem = { kind: 'group' | 'link'; id: string };
 
-function Admin({ title }: { title: string }) {
+function Admin() {
   const [data, setData] = useState<NavData | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -237,18 +237,9 @@ function Admin({ title }: { title: string }) {
   }
 
   return <>
-    <Header title="链接管理" parent={title} actions={<>
-      <Button component="a" href="/admin/backups" size="compact-sm" variant="light" leftSection={<Icon glyph={Archive} />}>备份管理</Button>
-      <Button component="a" href="/api/export" size="compact-sm" variant="default" leftSection={<Icon glyph={Download} />}>导出</Button>
-      <FileButton accept=".json,application/json" onChange={file => {
-        if (file) setConfirmation({ text: '导入「' + file.name + '」会替换现有的分组和链接。', run: async () => {
-          if (await write(() => api<NavData>('/api/import', 'POST', file), '已导入')) setConfirmation(undefined);
-        } });
-      }}>{props => <Button {...props} size="compact-sm" variant="default" leftSection={<Icon glyph={Upload} />} disabled={busy}>导入</Button>}</FileButton>
-      <Logout />
-    </>} />
+    <AdminHeader current="/admin" />
     <main className="workspace">
-      <div className="page-heading"><Title order={1}>链接管理</Title></div>
+      <div className="page-heading"><Title order={1}>导航管理</Title></div>
       {message && <Alert className="page-notice" color={message.error ? 'red' : 'teal'} role={message.error ? 'alert' : 'status'}
         withCloseButton closeButtonLabel="关闭消息" onClose={() => setMessage(undefined)}>{message.text}</Alert>}
       {loading ? <Text c="dimmed">正在加载导航数据…</Text> : !data ? <Button variant="default" onClick={load}>重新加载</Button> :
@@ -316,4 +307,4 @@ function Admin({ title }: { title: string }) {
   </>;
 }
 
-mount<{Title: string}>('admin-app', view => <Admin title={view.Title} />);
+mount('admin-app', () => <Admin />);

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  Accordion, Alert, Anchor, Badge, Button, Drawer, Group, Menu, Modal, Paper, Stack, Table, Text, Title,
+  Accordion, ActionIcon, Alert, Anchor, Badge, Button, Drawer, Group, Menu, Modal, Paper, Stack, Table, Text, Title,
 } from '@mantine/core';
 import {
   Archive, CircleAlert, CircleCheck, CircleMinus, CircleX, Clock, Copy, Ellipsis,
@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { Icon } from './Icon';
 import { TaskEditor } from './TaskEditor';
-import { mount, ThemeButton } from './shared';
+import { AdminHeader, mount } from './shared';
 import type { BackupView, Run, TaskRow } from './types';
 
 const base = '/admin/backups';
@@ -36,16 +36,9 @@ function Status({ run, link = false }: { run: Run; link?: boolean }) {
   return label;
 }
 
-function RunButton({ id }: { id: number }) {
-  const [running, setRunning] = useState(false);
-  return <form method="post" action={base} onSubmit={() => setRunning(true)}>
-    <input type="hidden" name="id" value={id} />
-    <input type="hidden" name="action" value="run" />
-    <Button type="submit" size="compact-sm" variant="light" loading={running} leftSection={<Icon glyph={Play} />}>立即执行</Button>
-  </form>;
-}
-
 function TaskList({ tasks }: { tasks: TaskRow[] }) {
+  const [runTask, setRunTask] = useState<TaskRow | null>(null);
+  const [running, setRunning] = useState(false);
   const [deleting, setDeleting] = useState<TaskRow | null>(null);
   const [submitting, setSubmitting] = useState(false);
   if (!tasks.length) return (
@@ -77,17 +70,21 @@ function TaskList({ tasks }: { tasks: TaskRow[] }) {
           <Text size="sm">{task.Next || '—'}</Text>
           <Text component="code" size="xs" c="dimmed">{task.Cron}</Text>
         </Table.Td>
-        <Table.Td data-label="最近 3 次"><Group gap={5}>
-          {task.Recent.length ? task.Recent.map(run => <Status key={run.ID} run={run} link />) : <Text size="sm" c="dimmed">暂无执行</Text>}
+        <Table.Td data-label="最近 3 次"><Group gap="sm" wrap="nowrap">
+          {task.Recent.length ? <Group gap={5} wrap="nowrap">
+            {task.Recent.map(run => <Status key={run.ID} run={run} link />)}
+          </Group> : <Text size="sm" c="dimmed">暂无执行</Text>}
+          <ActionIcon component="a" href={historyLink(task.ID)} variant="default" title="查看全部执行历史"
+            aria-label={'查看「' + task.Name + '」的全部执行历史'}><Icon glyph={HistoryIcon} /></ActionIcon>
         </Group></Table.Td>
         <Table.Td data-label="操作"><Group gap={6} wrap="nowrap">
-          <RunButton id={task.ID} />
+          <Button type="button" size="compact-sm" variant="light" leftSection={<Icon glyph={Play} />}
+            onClick={() => setRunTask(task)}>立即执行</Button>
           <Menu withinPortal shadow="md" position="bottom-end">
             <Menu.Target><Button variant="subtle" color="gray" size="compact-sm" leftSection={<Icon glyph={Ellipsis} />} aria-label={task.Name + '的更多操作'}>更多</Button></Menu.Target>
             <Menu.Dropdown>
               <Menu.Item component="a" href={base + '?edit=' + task.ID} leftSection={<Icon glyph={Pencil} />}>编辑任务</Menu.Item>
               <Menu.Item component="a" href={base + '?new=1&copy=' + task.ID} leftSection={<Icon glyph={Copy} />}>复制任务</Menu.Item>
-              <Menu.Item component="a" href={historyLink(task.ID)} leftSection={<Icon glyph={HistoryIcon} />}>执行历史</Menu.Item>
               <Menu.Item color="red" leftSection={<Icon glyph={Trash2} />} onClick={() => setDeleting(task)}>删除任务</Menu.Item>
             </Menu.Dropdown>
           </Menu>
@@ -95,6 +92,20 @@ function TaskList({ tasks }: { tasks: TaskRow[] }) {
       </Table.Tr>)}</Table.Tbody>
     </Table>
   </Paper>
+  <Modal opened={!!runTask} onClose={() => !running && setRunTask(null)} title="确认立即执行"
+    closeButtonProps={{ 'aria-label': '关闭执行确认' }}>
+    <form method="post" action={base} onSubmit={() => setRunning(true)}>
+      <input type="hidden" name="id" value={runTask?.ID} />
+      <input type="hidden" name="action" value="run" />
+      <Stack>
+        <Text>确定立即执行「{runTask?.Name}」的备份吗？</Text>
+        <Group justify="flex-end">
+          <Button type="button" variant="default" onClick={() => setRunTask(null)} disabled={running} data-autofocus>取消</Button>
+          <Button type="submit" loading={running} leftSection={<Icon glyph={Play} />}>确认执行</Button>
+        </Group>
+      </Stack>
+    </form>
+  </Modal>
   <Modal opened={!!deleting} onClose={() => !submitting && setDeleting(null)} title="删除备份任务"
     closeButtonProps={{ 'aria-label': '关闭删除确认' }}>
     <Stack>
@@ -186,13 +197,7 @@ function BackupPage({ initial }: { initial: BackupView }) {
 
   const heading = view.Edit ? (view.Edit.ID ? '编辑备份任务' : '新建备份任务') : '备份管理';
   return <>
-    <header className="app-bar">
-      <div className="app-bar-inner">
-        <Group gap="sm"><Anchor href="/admin" c="dimmed" size="sm">管理后台</Anchor><Text c="dimmed" size="xs">/</Text>
-          <Anchor href={base} fw={650} c="var(--mantine-color-text)">备份管理</Anchor></Group>
-        <ThemeButton />
-      </div>
-    </header>
+    <AdminHeader current={base} />
     <main className="workspace">
       <div className="page-heading">
         <div><Title order={1}>{heading}</Title>

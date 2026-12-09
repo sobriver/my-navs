@@ -1,10 +1,10 @@
 import '@mantine/core/styles.css';
 import './backup.css';
 import './shared.css';
-import { Anchor, Button, Group, MantineProvider, Text, localStorageColorSchemeManager, useComputedColorScheme, useMantineColorScheme } from '@mantine/core';
+import { Button, Group, MantineProvider, localStorageColorSchemeManager, useComputedColorScheme, useMantineColorScheme } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { House, LogOut, Moon, Sun } from 'lucide-react';
+import { Archive, House, Link, LogOut, Moon, Sun } from 'lucide-react';
 import { adoptLegacyTheme, themeKey } from './appearance';
 import { Icon } from './Icon';
 
@@ -31,17 +31,24 @@ export function ThemeButton() {
     leftSection={<Icon glyph={scheme === 'dark' ? Sun : Moon} />}>{scheme === 'dark' ? '浅色' : '深色'}</Button>;
 }
 
-export function Header({ title, parent, actions }: { title: string; parent?: string; actions?: ReactNode }) {
+const adminLinks = [
+  { href: '/navigation', label: '导航', icon: House },
+  { href: '/admin', label: '导航管理', icon: Link },
+  { href: '/admin/backups', label: '备份管理', icon: Archive },
+] as const;
+
+export function AdminHeader({ current }: { current: '/admin' | '/admin/backups' }) {
   return <header className="app-bar"><div className="app-bar-inner">
-    <Group gap="sm">
-      {parent && <><Anchor href="/" c="dimmed" size="sm" className="icon-label"><Icon glyph={House} />{parent}</Anchor><Text c="dimmed" size="xs">/</Text></>}
-      <Text fw={650}>{title}</Text>
+    <Group component="nav" aria-label="管理菜单" gap="xs" wrap="nowrap">
+      {adminLinks.map(({ href, label, icon }) => <Button key={href} component="a" href={href} size="compact-sm"
+        variant={href === current ? 'light' : 'subtle'} aria-current={href === current ? 'page' : undefined}
+        leftSection={<Icon glyph={icon} />}>{label}</Button>)}
     </Group>
-    <Group gap="xs">{actions}<ThemeButton /></Group>
+    <Group gap="xs" wrap="nowrap"><Logout /><ThemeButton /></Group>
   </div></header>;
 }
 
-export function Logout() {
+function Logout() {
   return <form action="/logout" method="post"><Button type="submit" size="compact-sm" variant="subtle" color="gray"
     leftSection={<Icon glyph={LogOut} />}>退出</Button></form>;
 }

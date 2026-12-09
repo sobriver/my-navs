@@ -1,4 +1,4 @@
-.app-bar { background: var(--card); border-bottom: 1px solid var(--line); }
+.app-bar { position: sticky; top: 0; z-index: 10; background: var(--card); border-bottom: 1px solid var(--line); }
 .app-bar-inner, .workspace { width: min(1040px, calc(100% - 48px)); margin-inline: auto; }
 .app-bar-inner { min-height: 54px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .workspace { margin-block: 36px 56px; }
