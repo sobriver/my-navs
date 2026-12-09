@@ -6,14 +6,27 @@ type clientTask struct {
 	Keep                                                        int
 	HasCredentials                                              bool
 	StorageDir                                                  string
+	Type                                                        string
+	MariaDB                                                     *clientMariaDB
+}
+
+type clientMariaDB struct {
+	Host, User, Database string
+	Port                 int
+	HasPassword          bool
 }
 
 func clientTaskFrom(t backupTask) clientTask {
-	return clientTask{
+	out := clientTask{
 		ID: t.ID, Name: t.Name, Source: t.Source, Provider: t.Provider,
 		Bucket: t.Bucket, Region: t.Region, Class: t.Class, Prefix: t.Prefix,
-		Cron: t.Cron, Keep: t.Keep, HasCredentials: t.HasCredentials(), StorageDir: t.StorageDir,
+		Cron: t.Cron, Keep: t.Keep, HasCredentials: t.HasCredentials(), StorageDir: t.StorageDir, Type: t.kind(),
 	}
+	if t.MariaDB != nil {
+		out.MariaDB = &clientMariaDB{Host: t.MariaDB.Host, Port: t.MariaDB.Port, User: t.MariaDB.User,
+			Database: t.MariaDB.Database, HasPassword: len(t.MariaDB.SealedPassword) != 0}
+	}
+	return out
 }
 
 type clientRun struct {

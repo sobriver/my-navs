@@ -78,6 +78,10 @@ func Run() {
 	}()
 
 	log.Printf("my-navs 已启动，监听 :%s，数据目录 %s", cfg.Port, cfg.DataDir)
+	if cfg.ListenHost == "127.0.0.1" {
+		log.Printf("本地首页：http://127.0.0.1:%s/", cfg.Port)
+		log.Printf("备份管理：http://127.0.0.1:%s/admin/backups", cfg.Port)
+	}
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}

@@ -16,14 +16,13 @@ COPY --from=frontend /src/internal/server/web/static/react ./internal/server/web
 ARG TARGETOS TARGETARCH
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags="-s -w" -o /out/my-navs . \
- && mkdir -p /out/data /out/tmp
+ && mkdir -p /out/data
 
-# 运行阶段：空镜像，只有一个静态二进制和 CA 证书（下载图标时校验 HTTPS 用）
-FROM scratch
-COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+# MariaDB 导出使用 Alpine 3.23 提供的 MariaDB 11.4 客户端。
+FROM alpine:3.23
+RUN apk add --no-cache ca-certificates mariadb-client
 COPY --from=build /out/my-navs /my-navs
 COPY --from=build --chown=65532:65532 /out/data /data
-COPY --from=build --chown=65532:65532 /out/tmp /tmp
 USER 65532:65532
 ENV DATA_DIR=/data \
     PORT=8080 \

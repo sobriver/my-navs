@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  Alert, Anchor, Badge, Button, Drawer, Group, Menu, Modal, Paper, Stack, Table, Text, Title,
+  Accordion, Alert, Anchor, Badge, Button, Drawer, Group, Menu, Modal, Paper, Stack, Table, Text, Title,
 } from '@mantine/core';
 import {
   Archive, CircleAlert, CircleCheck, CircleMinus, CircleX, Clock, Copy, Ellipsis,
@@ -26,8 +26,14 @@ function historyLink(task: number, run?: number) {
 
 function Status({ run, link = false }: { run: Run; link?: boolean }) {
   const [color, glyph] = statuses[run.Status as keyof typeof statuses] || ['gray', CircleAlert];
+  if (link) {
+    return <Anchor href={historyLink(run.TaskID, run.ID)} aria-label={'执行 ' + run.ID + ' · ' + run.Status}
+      title={'执行 ' + run.ID + ' · ' + run.Status} c={color}>
+      <Icon glyph={glyph} size={18} />
+    </Anchor>;
+  }
   const label = <Badge variant="light" color={color} leftSection={<Icon glyph={glyph} size={12} />}>{run.Status}</Badge>;
-  return link ? <Anchor href={historyLink(run.TaskID, run.ID)} aria-label={'执行 ' + run.ID + ' · ' + run.Status}>{label}</Anchor> : label;
+  return label;
 }
 
 function RunButton({ id }: { id: number }) {
@@ -46,7 +52,7 @@ function TaskList({ tasks }: { tasks: TaskRow[] }) {
     <Paper withBorder className="empty-state">
       <span className="icon-tile"><Icon glyph={Archive} size={22} /></span>
       <Title order={2} size="h3">还没有备份任务</Title>
-      <Text c="dimmed">添加目录和存储目标，设置好 Cron 后即可自动备份。</Text>
+      <Text c="dimmed">设置备份来源、存储目标和 Cron 后即可自动备份。</Text>
       <Button component="a" href={base + '?new=1'} leftSection={<Icon glyph={Plus} />}>新建备份任务</Button>
     </Paper>
   );
@@ -59,7 +65,9 @@ function TaskList({ tasks }: { tasks: TaskRow[] }) {
       <Table.Tbody>{tasks.map(task => <Table.Tr key={task.ID}>
         <Table.Td data-label="任务">
           <Anchor fw={650} href={historyLink(task.ID)}>{task.Name}</Anchor>
-          <Text size="xs" c="dimmed" className="break-text">{task.Source}</Text>
+          <Text size="xs" c="dimmed" className="break-text">
+            {task.MariaDB ? `MariaDB · ${task.MariaDB.Host}:${task.MariaDB.Port} · ${task.MariaDB.Database || '所有可访问的数据库'}` : task.Source}
+          </Text>
         </Table.Td>
         <Table.Td data-label="存储目标">
           <Text size="sm">{providers[task.Provider] || task.Provider}</Text>
@@ -104,8 +112,7 @@ function TaskList({ tasks }: { tasks: TaskRow[] }) {
 }
 
 function RunDetail({ run }: { run: Run }) {
-  return <Paper withBorder p="md">
-    <Group justify="space-between"><Text fw={650}>执行 #{run.ID}</Text><Status run={run} /></Group>
+  return <>
     <dl className="run-detail">
       <dt>触发方式</dt><dd>{run.Trigger}</dd>
       <dt>开始（UTC）</dt><dd>{run.Started || '—'}</dd>
@@ -115,25 +122,35 @@ function RunDetail({ run }: { run: Run }) {
       <dt>压缩大小</dt><dd>{run.Bytes ? run.Bytes.toLocaleString('zh-CN') + ' 字节' : '—'}</dd>
     </dl>
     {run.Message && <Alert color={run.Status === '失败' ? 'red' : 'gray'} title="执行信息">{run.Message}</Alert>}
-  </Paper>;
+  </>;
 }
 
 function History({ view }: { view: BackupView }) {
   const task = view.History;
-  const selected = view.Detail || view.Runs[0];
+  const [expanded, setExpanded] = useState(() => view.Detail ? String(view.Detail.ID) : null);
   if (!task) return null;
+  const { Detail: detail, Runs: runs } = view;
+  const entries = detail && !runs.some(run => run.ID === detail.ID)
+    ? [...runs, detail].sort((a, b) => b.ID - a.ID)
+    : runs;
   return (
     <Drawer opened onClose={() => window.location.assign(base)} position="right" size="lg"
       title={task.Name + ' · 执行历史'} closeButtonProps={{ 'aria-label': '关闭执行历史' }}>
       <Stack gap="md">
-        {selected && <RunDetail run={selected} />}
-        {view.Runs.length ? <Stack gap={4}>
-          {view.Runs.map(run => <Anchor key={run.ID} className="history-row" href={historyLink(task.ID, run.ID)}
-            aria-current={run.ID === selected?.ID ? 'true' : undefined}>
-            <span><strong>#{run.ID}</strong> · {run.Trigger}<Text component="span" size="xs" c="dimmed"> {run.Started || ''}</Text></span>
-            <Status run={run} />
-          </Anchor>)}
-        </Stack> : <Text c="dimmed">暂无执行记录。</Text>}
+        {entries.length ? <Accordion variant="separated" value={expanded} onChange={setExpanded}>
+          {entries.map(run => <Accordion.Item key={run.ID} value={String(run.ID)}>
+            <Accordion.Control>
+              <span className="history-row">
+                <span>
+                  <Text component="span" size="sm" fw={600} display="block">#{run.ID} · {run.Trigger}</Text>
+                  {run.Started && <Text component="span" size="xs" c="dimmed">{run.Started}</Text>}
+                </span>
+                <Status run={run} />
+              </span>
+            </Accordion.Control>
+            <Accordion.Panel><RunDetail run={run} /></Accordion.Panel>
+          </Accordion.Item>)}
+        </Accordion> : <Text c="dimmed">暂无执行记录。</Text>}
         {view.Older > 0 && <Button component="a" variant="default" href={historyLink(task.ID) + '&before=' + view.Older}>更早的记录</Button>}
       </Stack>
     </Drawer>
@@ -142,7 +159,8 @@ function History({ view }: { view: BackupView }) {
 
 function BackupPage({ initial }: { initial: BackupView }) {
   const [view, setView] = useState(initial);
-  const active = !view.Edit && (view.Tasks.some(task => task.Recent.some(isActive)) || view.Runs.some(isActive));
+  const active = !view.Edit && (view.Tasks.some(task => task.Recent.some(isActive)) || view.Runs.some(isActive) ||
+    (view.Detail !== null && isActive(view.Detail)));
 
   useEffect(() => {
     if (!active) return;

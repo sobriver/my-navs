@@ -16,9 +16,8 @@ const backupPartSize = 8 * 1024 * 1024
 
 var backupUploadSlot = make(chan struct{}, 1)
 
-// uploadBackup streams the compressed archive in bounded parts. On failure the
-// reader is closed before waiting for the archiver, so it cannot remain blocked.
-func uploadBackup(ctx context.Context, client *s3.Client, bucket, key, storageClass string, archive func(io.Writer) error) (size int64, err error) {
+// uploadBackup streams the backup in bounded parts and stops its producer on failure.
+func uploadBackup(ctx context.Context, client *s3.Client, bucket, key, storageClass string, writeBackup func(context.Context, io.Writer) error) (size int64, err error) {
 	select {
 	case backupUploadSlot <- struct{}{}:
 		defer func() { <-backupUploadSlot }()
@@ -40,13 +39,19 @@ func uploadBackup(ctx context.Context, client *s3.Client, bucket, key, storageCl
 		}
 	}()
 	reader, writer := io.Pipe()
-	done := make(chan error, 1)
+	producerCtx, cancelProducer := context.WithCancel(ctx)
+	done := make(chan struct{})
+	var producerErr error
 	go func() {
-		archiveErr := archive(writer)
-		_ = writer.CloseWithError(archiveErr)
-		done <- archiveErr
+		defer close(done)
+		producerErr = writeBackup(producerCtx, writer)
+		_ = writer.CloseWithError(producerErr)
 	}()
-	defer func() { _ = reader.CloseWithError(err); <-done }()
+	defer func() {
+		cancelProducer()
+		_ = reader.CloseWithError(err)
+		<-done
+	}()
 	buffer := make([]byte, backupPartSize)
 	parts := make([]types.CompletedPart, 0)
 	for number := int32(1); ; number++ {
@@ -69,6 +74,10 @@ func uploadBackup(ctx context.Context, client *s3.Client, bucket, key, storageCl
 		if readErr == io.ErrUnexpectedEOF {
 			break
 		}
+	}
+	<-done
+	if producerErr != nil {
+		return size, producerErr
 	}
 	_, err = client.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{Bucket: aws.String(bucket), Key: aws.String(key), UploadId: created.UploadId, IfNoneMatch: aws.String("*"), MultipartUpload: &types.CompletedMultipartUpload{Parts: parts}})
 	if err != nil {

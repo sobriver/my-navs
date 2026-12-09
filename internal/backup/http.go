@@ -73,7 +73,7 @@ func (a pageHandler) backupPage(w http.ResponseWriter, r *http.Request) {
 		v.Error = errTaskBusy.Error()
 	}
 	if query.Get("new") == "1" {
-		v.Edit = &backupTask{Keep: 1, Prefix: "backup", Cron: "0 3 * * *", Region: "us-east-1"}
+		v.Edit = &backupTask{Type: backupDirectory, Keep: 1, Prefix: "backup", Cron: "0 3 * * *", Region: "us-east-1"}
 		if raw := query.Get("copy"); raw != "" {
 			id, err := strconv.ParseInt(raw, 10, 64)
 			if err != nil || id < 1 {
@@ -211,9 +211,17 @@ func (a pageHandler) backupAction(w http.ResponseWriter, r *http.Request) {
 	} else {
 		dir = strings.Trim(dir, "/")
 	}
-	t := backupTask{ID: id, Name: field("name"), Source: field("source"), Provider: field("provider"),
+	t := backupTask{ID: id, Type: field("type"), Name: field("name"), Provider: field("provider"),
 		Bucket: field("bucket"), Region: field("region"), Class: field("class"),
 		Prefix: field("prefix"), Cron: field("cron"), Keep: keep, StorageDir: dir}
+	switch t.kind() {
+	case backupDirectory:
+		t.Source = field("source")
+	case backupMariaDB:
+		port, _ := strconv.Atoi(field("mariadb_port"))
+		t.MariaDB = &mariaDBSource{Host: field("mariadb_host"), Port: port,
+			User: field("mariadb_user"), Database: field("mariadb_database")}
+	}
 	copyFrom, _ := strconv.ParseInt(field("copy_from"), 10, 64)
 	credentialSource := id
 	if id == 0 {
@@ -231,6 +239,10 @@ func (a pageHandler) backupAction(w http.ResponseWriter, r *http.Request) {
 		}
 		t.Credential = saved.Credential
 		t.SealedCredentials = saved.SealedCredentials
+		if t.MariaDB != nil && saved.MariaDB != nil &&
+			t.MariaDB.Host == saved.MariaDB.Host && t.MariaDB.Port == saved.MariaDB.Port && t.MariaDB.User == saved.MariaDB.User {
+			t.MariaDB.SealedPassword = saved.MariaDB.SealedPassword
+		}
 	}
 	edit := t
 	v := backupView{Title: a.title, Edit: &edit, CopyFrom: copyFrom}
@@ -239,6 +251,9 @@ func (a pageHandler) backupAction(w http.ResponseWriter, r *http.Request) {
 	var err error
 	if newCredentials {
 		t.SealedCredentials, err = a.service.sealCredentials(creds)
+	}
+	if password := r.PostForm.Get("mariadb_password"); t.MariaDB != nil && password != "" {
+		t.MariaDB.SealedPassword = a.service.cipher.Seal(nil, nil, []byte(password), []byte(mariaDBPasswordContext))
 	}
 	if err == nil {
 		err = a.service.validate(t)

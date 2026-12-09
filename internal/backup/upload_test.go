@@ -18,8 +18,8 @@ import (
 )
 
 func TestBackupMultipart(t *testing.T) {
-	for _, fail := range []bool{false, true} {
-		t.Run(fmt.Sprint(fail), func(t *testing.T) {
+	for _, scenario := range []string{"success", "part failure", "truncated source"} {
+		t.Run(scenario, func(t *testing.T) {
 			contents := bytes.Repeat([]byte("a"), backupPartSize+23)
 			var uploaded bytes.Buffer
 			var lengths []int
@@ -33,7 +33,7 @@ func TestBackupMultipart(t *testing.T) {
 					}
 					fmt.Fprint(w, "<InitiateMultipartUploadResult><UploadId>upload</UploadId></InitiateMultipartUploadResult>")
 				case r.Method == "PUT" && q.Has("partNumber"):
-					if fail {
+					if scenario == "part failure" {
 						w.WriteHeader(http.StatusForbidden)
 						fmt.Fprint(w, "<Error><Code>AccessDenied</Code></Error>")
 						return
@@ -65,11 +65,14 @@ func TestBackupMultipart(t *testing.T) {
 			c := s3.New(s3.Options{BaseEndpoint: &server.URL, UsePathStyle: true, Region: "us-east-1",
 				Credentials:                credentials.NewStaticCredentialsProvider("access", "secret", ""),
 				RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired})
-			size, err := uploadBackup(context.Background(), c, "example", "test", "GLACIER", func(w io.Writer) error {
+			size, err := uploadBackup(context.Background(), c, "example", "test", "GLACIER", func(_ context.Context, w io.Writer) error {
 				_, err := w.Write(contents)
+				if err == nil && scenario == "truncated source" {
+					return io.ErrUnexpectedEOF
+				}
 				return err
 			})
-			if fail {
+			if scenario != "success" {
 				if err == nil || !abort || complete {
 					t.Fatalf("failed upload: abort=%v complete=%v err=%v", abort, complete, err)
 				}
@@ -121,7 +124,7 @@ func TestStandardStorageClass(t *testing.T) {
 	client := s3.New(s3.Options{BaseEndpoint: &server.URL, UsePathStyle: true, Region: "us-east-1",
 		Credentials:                credentials.NewStaticCredentialsProvider("access", "secret", ""),
 		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired})
-	_, err := uploadBackup(context.Background(), client, "example", "test", "STANDARD", func(w io.Writer) error {
+	_, err := uploadBackup(context.Background(), client, "example", "test", "STANDARD", func(_ context.Context, w io.Writer) error {
 		_, err := w.Write([]byte("abc"))
 		return err
 	})

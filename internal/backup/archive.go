@@ -3,6 +3,8 @@ package backup
 import (
 	"archive/tar"
 	"compress/gzip"
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -114,23 +116,25 @@ func writeBackupArchiveSnapshot(dst io.Writer, source, dbPath, snapshot string) 
 	return gz.Close()
 }
 
-func (b *Service) archive(source string) (func(io.Writer) error, func(), error) {
+func (b *Service) writeDirectoryBackup(ctx context.Context, w io.Writer, source string) (err error) {
 	if !withinBackupRoot(source, b.dbPath) {
-		return func(w io.Writer) error { return writeBackupArchive(w, source) }, func() {}, nil
+		return writeBackupArchive(w, source)
 	}
 	dir, err := os.MkdirTemp("", "my-navs-snapshot-*")
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
+	defer func() {
+		if cleanupErr := os.RemoveAll(dir); cleanupErr != nil {
+			err = errors.Join(err, fmt.Errorf("清理 SQLite 临时快照：%w", cleanupErr))
+		}
+	}()
 	snapshot := filepath.Join(dir, "navs.db")
-	cleanup := func() { _ = os.Remove(snapshot); _ = os.Remove(dir) }
 	if withinBackupRoot(source, dir) {
-		cleanup()
-		return nil, nil, fmt.Errorf("SQLite 快照的临时目录必须位于备份源之外")
+		return fmt.Errorf("SQLite 快照的临时目录必须位于备份源之外")
 	}
-	if _, err := b.db.Exec("VACUUM INTO ?", snapshot); err != nil {
-		cleanup()
-		return nil, nil, fmt.Errorf("生成 SQLite 快照：%w", err)
+	if _, err := b.db.ExecContext(ctx, "VACUUM INTO ?", snapshot); err != nil {
+		return fmt.Errorf("生成 SQLite 快照：%w", err)
 	}
-	return func(w io.Writer) error { return writeBackupArchiveSnapshot(w, source, b.dbPath, snapshot) }, cleanup, nil
+	return writeBackupArchiveSnapshot(w, source, b.dbPath, snapshot)
 }

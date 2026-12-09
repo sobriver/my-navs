@@ -16,11 +16,10 @@
 .editor-section { margin: 0; min-width: 0; padding: 17px 22px 22px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); }
 .editor-section legend { padding-inline: 8px; font-size: 1rem; font-weight: 650; }
 .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; }
-.run-detail { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 8px 14px; font-size: .875rem; }
+.run-detail { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 8px 14px; margin: 0 0 12px; font-size: .875rem; }
 .run-detail dt { color: var(--mantine-color-dimmed); }
 .run-detail dd { margin: 0; }
-.history-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px; border-radius: 6px; }
-.history-row[aria-current="true"] { background: var(--mantine-color-default-hover); }
+.history-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 @media (max-width: 760px) {
   .app-bar-inner, .workspace { width: calc(100% - 32px); }
   .workspace { margin-block: 24px 36px; }

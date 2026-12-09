@@ -8,6 +8,8 @@ services:
     ports:
       # 前面有 Nginx / Caddy 反代时，改成 "127.0.0.1:8080:8080"，不要直接暴露到公网
       - "8080:8080"
+    # MariaDB 备份使用同一个 Docker 网络时，启用这里和底部的 networks。
+    # networks: [default, common]
     env_file: .env
     volumes:
       - ./data:/data
@@ -20,3 +22,7 @@ services:
       options:
         max-size: "5m"
         max-file: "3"
+
+# networks:
+#   common:
+#     external: true

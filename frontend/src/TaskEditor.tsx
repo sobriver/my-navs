@@ -6,6 +6,7 @@ import type { Task } from './types';
 
 export function TaskEditor({ task, copyFrom, error }: { task: Task; copyFrom: number; error: string }) {
   const [saving, setSaving] = useState(false);
+  const [type, setType] = useState(task.Type);
   const credentialPlaceholder = task.HasCredentials ? '已配置，留空沿用' : undefined;
   return (
     <form method="post" action="/admin/backups" className="editor" onSubmit={() => setSaving(true)}>
@@ -17,7 +18,21 @@ export function TaskEditor({ task, copyFrom, error }: { task: Task; copyFrom: nu
         <legend><span className="icon-label"><Icon glyph={FolderOpen} />备份内容</span></legend>
         <div className="field-grid">
           <TextInput name="name" label="任务名称" defaultValue={task.Name} maxLength={100} required />
-          <TextInput name="source" label="服务器源目录" defaultValue={task.Source} placeholder="/backup-sources/files" required />
+          <NativeSelect name="type" label="任务类型" value={type}
+            onChange={(event) => setType(event.currentTarget.value === 'mariadb' ? 'mariadb' : 'directory')}
+            data={[{ value: 'directory', label: '目录备份' }, { value: 'mariadb', label: 'MariaDB 备份' }]} />
+          {type === 'directory' ? (
+            <TextInput name="source" label="服务器源目录" defaultValue={task.Source} placeholder="/backup-sources/files" required />
+          ) : <>
+            <TextInput name="mariadb_host" label="数据库主机" defaultValue={task.MariaDB?.Host ?? 'mariadb'} required />
+            <TextInput type="number" name="mariadb_port" label="数据库端口" defaultValue={task.MariaDB?.Port || 3306} min={1} max={65535} required />
+            <TextInput name="mariadb_user" label="备份用户名" defaultValue={task.MariaDB?.User} required />
+            <PasswordInput name="mariadb_password" label="数据库密码" autoComplete="new-password"
+              placeholder={task.MariaDB?.HasPassword ? '连接信息不变时可留空' : undefined}
+              visibilityToggleButtonProps={{ 'aria-label': '切换数据库密码可见性' }} required={!task.MariaDB?.HasPassword} />
+            <TextInput name="mariadb_database" label="数据库名称" defaultValue={task.MariaDB?.Database} maxLength={64}
+              description="留空导出备份账号可访问的所有数据库" />
+          </>}
         </div>
       </fieldset>
 

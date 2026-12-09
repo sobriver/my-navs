@@ -179,6 +179,34 @@ func TestBackupAdminAndHistory(t *testing.T) {
 	if err := s.Database().QueryRow("SELECT COUNT(*) FROM backup_runs WHERE task_id=2").Scan(&copiedRuns); err != nil || copiedRuns != 0 {
 		t.Fatalf("新任务不应带执行历史，got %d, err = %v", copiedRuns, err)
 	}
+	form.Set("type", "mariadb")
+	form.Set("name", "数据库")
+	form.Del("source")
+	form.Set("mariadb_host", "mariadb")
+	form.Set("mariadb_port", "3306")
+	form.Set("mariadb_user", "navs_backup")
+	form.Set("mariadb_database", "my_database")
+	form.Set("mariadb_password", " db-test-secret ")
+	if w := request("POST", "/admin/backups", form.Encode(), auth.RoleAdmin); w.Code != 303 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	form.Set("id", "3")
+	form.Del("copy_from")
+	form.Del("mariadb_password")
+	if w := request("POST", "/admin/backups", form.Encode(), auth.RoleAdmin); w.Code != 303 {
+		t.Fatal("编辑时应保留已保存的 MariaDB 密码", w.Code, w.Body.String())
+	}
+	var config string
+	if err := s.Database().QueryRow("SELECT config FROM backup_tasks WHERE id=3").Scan(&config); err != nil ||
+		!strings.Contains(config, "SealedPassword") || strings.Contains(config, "db-test-secret") {
+		t.Fatal("MariaDB 密码应加密保存", err)
+	}
+	w = request("GET", "/admin/backups?edit=3&format=json", "", auth.RoleAdmin)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"Type":"mariadb"`) ||
+		!strings.Contains(w.Body.String(), `"HasPassword":true`) || strings.Contains(w.Body.String(), "SealedPassword") ||
+		strings.Contains(w.Body.String(), "db-test-secret") {
+		t.Fatal("MariaDB 编辑页面应显示凭据状态，且不返回凭据", w.Code)
+	}
 	for i := 0; i < 2; i++ {
 		if w := request("POST", "/admin/backups", "action=run&id=1", auth.RoleAdmin); w.Code != 303 {
 			t.Fatal(w.Code, w.Body.String())

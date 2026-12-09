@@ -11,6 +11,8 @@ export type Task = {
   Cron: string;
   Keep: number;
   HasCredentials: boolean;
+  Type: 'directory' | 'mariadb';
+  MariaDB: { Host: string; Port: number; User: string; Database: string; HasPassword: boolean } | null;
 };
 
 export type Run = {

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -23,12 +24,26 @@ import (
 	"github.com/robfig/cron/v3"
 )
 
+const (
+	backupDirectory = "directory"
+	backupMariaDB   = "mariadb"
+)
+
 type backupTask struct {
 	ID                                                                      int64
 	Name, Source, Provider, Bucket, Region, Class, Credential, Prefix, Cron string
 	Keep                                                                    int
 	StorageDir                                                              string
-	SealedCredentials                                                       []byte `json:",omitempty"`
+	SealedCredentials                                                       []byte         `json:",omitempty"`
+	Type                                                                    string         `json:",omitempty"`
+	MariaDB                                                                 *mariaDBSource `json:",omitempty"`
+}
+
+func (t backupTask) kind() string {
+	if t.Type == "" {
+		return backupDirectory
+	}
+	return t.Type
 }
 
 type backupRun struct {
@@ -70,8 +85,17 @@ func (b *Service) validate(t backupTask) error {
 			}
 		}
 	}
-	if _, err := b.source(t.Source); err != nil {
-		return err
+	switch t.kind() {
+	case backupDirectory:
+		if _, err := b.source(t.Source); err != nil {
+			return err
+		}
+	case backupMariaDB:
+		if _, err := b.mariaDBPassword(t.MariaDB); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("请选择有效的任务类型")
 	}
 	_, _, _, err := b.client(t)
 	return err
@@ -386,14 +410,35 @@ func (b *Service) execute(ctx context.Context, t backupTask, id int64) error {
 	if err != nil {
 		return err
 	}
-	source, err := b.source(t.Source)
-	if err != nil {
-		return err
+	var writeBackup func(context.Context, io.Writer) error
+	var extension string
+	switch t.kind() {
+	case backupDirectory:
+		source, err := b.source(t.Source)
+		if err != nil {
+			return err
+		}
+		extension = ".tar.gz"
+		writeBackup = func(ctx context.Context, w io.Writer) error {
+			return b.writeDirectoryBackup(ctx, w, source)
+		}
+	case backupMariaDB:
+		password, err := b.mariaDBPassword(t.MariaDB)
+		if err != nil {
+			return err
+		}
+		extension = ".sql.gz"
+		target += fmt.Sprintf("|mariadb|%s|%d|%s", t.MariaDB.Host, t.MariaDB.Port, t.MariaDB.Database)
+		writeBackup = func(ctx context.Context, w io.Writer) error {
+			return t.MariaDB.dump(ctx, w, password)
+		}
+	default:
+		return fmt.Errorf("请选择有效的任务类型")
 	}
 	if t.StorageDir == "" {
 		return fmt.Errorf("请填写存储目录")
 	}
-	filename := fmt.Sprintf("%s_%s.tar.gz", t.Prefix, time.Now().UTC().Format("20060102T150405.000Z"))
+	filename := t.Prefix + "_" + time.Now().UTC().Format("20060102T150405.000Z") + extension
 	key := filename
 	if t.StorageDir != "/" {
 		key = t.StorageDir + "/" + filename
@@ -401,14 +446,9 @@ func (b *Service) execute(ctx context.Context, t backupTask, id int64) error {
 	if _, err = b.db.Exec("UPDATE backup_runs SET object_key=?,target=? WHERE id=?", key, target, id); err != nil {
 		return err
 	}
-	archive, cleanup, err := b.archive(source)
+	size, err := uploadBackup(ctx, client, t.Bucket, key, class, writeBackup)
 	if err != nil {
-		return err
-	}
-	defer cleanup()
-	size, err := uploadBackup(ctx, client, t.Bucket, key, class, archive)
-	if err != nil {
-		return fmt.Errorf("上传或校验失败：%w", b.storageError(t, err))
+		return fmt.Errorf("生成、上传或校验备份失败：%w", b.storageError(t, err))
 	}
 	message := ""
 	if err = b.prune(ctx, client, t, id, target); err != nil {
