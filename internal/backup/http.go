@@ -64,7 +64,7 @@ func (a pageHandler) backupPage(w http.ResponseWriter, r *http.Request) {
 		v.Error = errTaskBusy.Error()
 	}
 	if query.Get("new") == "1" {
-		v.Edit = &backupTask{Type: backupDirectory, Keep: 1, Prefix: "backup", Cron: "0 3 * * *", Region: "us-east-1"}
+		v.Edit = &backupTask{Type: backupDirectory, Class: "standard", Keep: 1, Prefix: "backup", Cron: "0 3 * * *", Region: "us-east-1"}
 		if raw := query.Get("copy"); raw != "" {
 			id, err := strconv.ParseInt(raw, 10, 64)
 			if err != nil || id < 1 {

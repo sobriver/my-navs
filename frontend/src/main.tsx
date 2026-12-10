@@ -20,6 +20,18 @@ const statuses = {
 } as const;
 const isActive = (run: Run) => run.Status === '排队中' || run.Status === '运行中';
 
+function formatFileSize(bytes: number) {
+  if (!bytes) return '—';
+  const units = ['字节', 'KB', 'MB', 'GB', 'TB', 'PB'];
+  let size = bytes;
+  let unit = 0;
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024;
+    unit++;
+  }
+  return size.toLocaleString('zh-CN', { maximumFractionDigits: unit ? 2 : 0 }) + ' ' + units[unit];
+}
+
 function historyLink(task: number, run?: number) {
   return base + '?history=' + task + (run ? '&run=' + run : '');
 }
@@ -130,7 +142,7 @@ function RunDetail({ run }: { run: Run }) {
       <dt>结束</dt><dd>{run.Ended || '—'}</dd>
       <dt>耗时</dt><dd>{run.Duration}</dd>
       <dt>对象路径</dt><dd>{run.Key || '—'}{run.Deleted ? '（已轮换）' : ''}</dd>
-      <dt>压缩大小</dt><dd>{run.Bytes ? run.Bytes.toLocaleString('zh-CN') + ' 字节' : '—'}</dd>
+      <dt>文件大小</dt><dd>{formatFileSize(run.Bytes)}</dd>
     </dl>
     {run.Message && <Alert color={run.Status === '失败' ? 'red' : 'gray'} title="执行信息">{run.Message}</Alert>}
   </>;
