@@ -11,7 +11,11 @@ export type Task = {
   Cron: string;
   Keep: number;
   HasCredentials: boolean;
-  Type: 'directory' | 'mariadb';
+  Type: 'directory' | 'mariadb' | 'hermes';
+  Hermes: {
+    Host: string; Port: number; User: string; Auth: 'password' | 'key'; Fingerprint: string;
+    Home: string; Command: string; HasSecret: boolean;
+  } | null;
   MariaDB: { Host: string; Port: number; User: string; Database: string; HasPassword: boolean } | null;
 };
 

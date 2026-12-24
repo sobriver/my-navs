@@ -27,6 +27,7 @@ import (
 const (
 	backupDirectory = "directory"
 	backupMariaDB   = "mariadb"
+	backupHermes    = "hermes"
 )
 
 type backupTask struct {
@@ -37,6 +38,7 @@ type backupTask struct {
 	SealedCredentials                                                       []byte         `json:",omitempty"`
 	Type                                                                    string         `json:",omitempty"`
 	MariaDB                                                                 *mariaDBSource `json:",omitempty"`
+	Hermes                                                                  *hermesSource  `json:",omitempty"`
 }
 
 func (t backupTask) kind() string {
@@ -92,6 +94,10 @@ func (b *Service) validate(t backupTask) error {
 		}
 	case backupMariaDB:
 		if _, err := b.mariaDBPassword(t.MariaDB); err != nil {
+			return err
+		}
+	case backupHermes:
+		if _, err := b.hermesAuth(t.Hermes); err != nil {
 			return err
 		}
 	default:
@@ -422,6 +428,7 @@ func (b *Service) execute(ctx context.Context, t backupTask, id int64) error {
 	}
 	var writeBackup func(context.Context, io.Writer) error
 	var extension string
+	var message string
 	switch t.kind() {
 	case backupDirectory:
 		source, err := b.source(t.Source)
@@ -442,6 +449,21 @@ func (b *Service) execute(ctx context.Context, t backupTask, id int64) error {
 		writeBackup = func(ctx context.Context, w io.Writer) error {
 			return t.MariaDB.dump(ctx, w, password)
 		}
+	case backupHermes:
+		auth, err := b.hermesAuth(t.Hermes)
+		if err != nil {
+			return err
+		}
+		extension = ".zip"
+		h := t.Hermes
+		target += fmt.Sprintf("|hermes|%s|%d|%s|%s|%s", h.Host, h.Port, h.User, h.Fingerprint, h.Home)
+		writeBackup = func(ctx context.Context, w io.Writer) error {
+			report, err := h.run(ctx, auth, w)
+			if err == nil {
+				message = report.summary()
+			}
+			return err
+		}
 	default:
 		return fmt.Errorf("请选择有效的任务类型")
 	}
@@ -460,9 +482,8 @@ func (b *Service) execute(ctx context.Context, t backupTask, id int64) error {
 	if err != nil {
 		return fmt.Errorf("生成、上传或校验备份失败：%w", b.storageError(t, err))
 	}
-	message := ""
 	if err = b.prune(ctx, client, t, id, target); err != nil {
-		message = "旧备份清理失败，下次成功后重试：" + b.storageError(t, err).Error()
+		message = strings.TrimSpace(message + " 旧备份清理失败，下次成功后重试：" + b.storageError(t, err).Error())
 		log.Printf("备份轮换：任务ID=%d 执行ID=%d %s", t.ID, id, message)
 	}
 	_, err = b.db.Exec("UPDATE backup_runs SET status='成功',ended=?,bytes=?,message=? WHERE id=?", backupTime(), size, message, id)

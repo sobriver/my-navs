@@ -157,7 +157,7 @@ func (a pageHandler) backupError(w http.ResponseWriter, err error) {
 }
 
 func (a pageHandler) backupAction(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "表单无效", http.StatusBadRequest)
 		return
@@ -191,7 +191,7 @@ func (a pageHandler) backupAction(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, fmt.Sprintf("/admin/backups?history=%d&queued=1#history", id), http.StatusSeeOther)
 		return
 	}
-	if action != "save" {
+	if action != "save" && action != "test_hermes" {
 		http.Error(w, "操作无效", http.StatusBadRequest)
 		return
 	}
@@ -209,6 +209,12 @@ func (a pageHandler) backupAction(w http.ResponseWriter, r *http.Request) {
 	switch t.kind() {
 	case backupDirectory:
 		t.Source = field("source")
+	case backupHermes:
+		port, _ := strconv.Atoi(field("ssh_port"))
+		t.Hermes = &hermesSource{HermesSettings: HermesSettings{
+			Host: field("ssh_host"), Port: port, User: field("ssh_user"), Auth: field("ssh_auth"),
+			Fingerprint: field("ssh_fingerprint"), Home: field("hermes_home"), Command: field("hermes_command"),
+		}}
 	case backupMariaDB:
 		port, _ := strconv.Atoi(field("mariadb_port"))
 		t.MariaDB = &mariaDBSource{Host: field("mariadb_host"), Port: port,
@@ -231,12 +237,28 @@ func (a pageHandler) backupAction(w http.ResponseWriter, r *http.Request) {
 		}
 		t.Credential = saved.Credential
 		t.SealedCredentials = saved.SealedCredentials
+		if t.Hermes != nil && saved.Hermes != nil && t.Hermes.identity() == saved.Hermes.identity() {
+			t.Hermes.SealedSecret = saved.Hermes.SealedSecret
+		}
 		if t.MariaDB != nil && saved.MariaDB != nil &&
 			t.MariaDB.Host == saved.MariaDB.Host && t.MariaDB.Port == saved.MariaDB.Port && t.MariaDB.User == saved.MariaDB.User {
 			t.MariaDB.SealedPassword = saved.MariaDB.SealedPassword
 		}
 	}
+	if h := t.Hermes; h != nil {
+		if secret := r.PostForm.Get("ssh_secret"); secret != "" {
+			h.SealedSecret = a.service.cipher.Seal(nil, nil, []byte(secret), []byte(h.identity()))
+		}
+	}
+	if action == "test_hermes" {
+		a.service.testHermes(w, r, t.Hermes)
+		return
+	}
 	edit := t
+	if edit.Hermes != nil && r.PostForm.Get("ssh_secret") != "" {
+		// New secrets are never echoed to the browser or saved on a validation failure.
+		edit.Hermes = &hermesSource{HermesSettings: t.Hermes.HermesSettings}
+	}
 	v := backupView{Title: a.title, Edit: &edit, CopyFrom: copyFrom}
 	creds := storageCredentials{ID: field("access_key_id"), Secret: field("secret_access_key"), Token: field("session_token")}
 	newCredentials := creds != (storageCredentials{})

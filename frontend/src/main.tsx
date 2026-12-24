@@ -71,7 +71,8 @@ function TaskList({ tasks }: { tasks: TaskRow[] }) {
         <Table.Td data-label="任务">
           <Anchor fw={650} href={historyLink(task.ID)}>{task.Name}</Anchor>
           <Text size="xs" c="dimmed" className="break-text">
-            {task.MariaDB ? `MariaDB · ${task.MariaDB.Host}:${task.MariaDB.Port} · ${task.MariaDB.Database || '所有可访问的数据库'}` : task.Source}
+            {task.Hermes ? `Hermes Agent · ${task.Hermes.User}@${task.Hermes.Host}:${task.Hermes.Port}`
+              : task.MariaDB ? `MariaDB · ${task.MariaDB.Host}:${task.MariaDB.Port} · ${task.MariaDB.Database || '所有可访问的数据库'}` : task.Source}
           </Text>
         </Table.Td>
         <Table.Td data-label="存储目标">

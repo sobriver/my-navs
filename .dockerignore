@@ -1,5 +1,8 @@
 .git
 .github
+.local-dev
+__pycache__
+**/__pycache__
 data
 .env
 *.exe

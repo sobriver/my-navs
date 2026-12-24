@@ -2,6 +2,7 @@ import { Alert, Button, Group, NativeSelect, PasswordInput, TextInput } from '@m
 import { useState } from 'react';
 import { CalendarClock, Database, FolderOpen, Save } from 'lucide-react';
 import { Icon } from './Icon';
+import { HermesFields } from './HermesFields';
 import type { Task } from './types';
 
 export function TaskEditor({ task, copyFrom, error }: { task: Task; copyFrom: number; error: string }) {
@@ -19,11 +20,12 @@ export function TaskEditor({ task, copyFrom, error }: { task: Task; copyFrom: nu
         <div className="field-grid">
           <TextInput name="name" label="任务名称" defaultValue={task.Name} maxLength={100} required />
           <NativeSelect name="type" label="任务类型" value={type}
-            onChange={(event) => setType(event.currentTarget.value === 'mariadb' ? 'mariadb' : 'directory')}
-            data={[{ value: 'directory', label: '目录备份' }, { value: 'mariadb', label: 'MariaDB 备份' }]} />
+            onChange={(event) => setType(event.currentTarget.value as Task['Type'])}
+            data={[{ value: 'directory', label: '目录备份' }, { value: 'mariadb', label: 'MariaDB 备份' },
+              { value: 'hermes', label: 'Hermes Agent 备份' }]} />
           {type === 'directory' ? (
             <TextInput name="source" label="服务器源目录" defaultValue={task.Source} placeholder="/backup-sources/files" required />
-          ) : <>
+          ) : type === 'hermes' ? <HermesFields saved={task.Hermes} /> : <>
             <TextInput name="mariadb_host" label="数据库主机" defaultValue={task.MariaDB?.Host ?? 'mariadb'} required />
             <TextInput type="number" name="mariadb_port" label="数据库端口" defaultValue={task.MariaDB?.Port || 3306} min={1} max={65535} required />
             <TextInput name="mariadb_user" label="备份用户名" defaultValue={task.MariaDB?.User} required />

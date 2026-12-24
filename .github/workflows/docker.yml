@@ -31,6 +31,7 @@ jobs:
           npm --prefix frontend run build
           go vet ./...
           go test ./...
+          python3 -B internal/backup/hermes_remote_test.py
 
       - uses: docker/setup-qemu-action@v3
         with:

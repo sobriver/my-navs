@@ -17,6 +17,7 @@ type clientTask struct {
 	StorageDir                                                  string
 	Type                                                        string
 	MariaDB                                                     *clientMariaDB
+	Hermes                                                      *clientHermes
 }
 
 type clientMariaDB struct {
@@ -34,6 +35,9 @@ func clientTaskFrom(t backupTask) clientTask {
 	if t.MariaDB != nil {
 		out.MariaDB = &clientMariaDB{Host: t.MariaDB.Host, Port: t.MariaDB.Port, User: t.MariaDB.User,
 			Database: t.MariaDB.Database, HasPassword: len(t.MariaDB.SealedPassword) != 0}
+	}
+	if t.Hermes != nil {
+		out.Hermes = &clientHermes{HermesSettings: t.Hermes.HermesSettings, HasSecret: len(t.Hermes.SealedSecret) > 0}
 	}
 	return out
 }
