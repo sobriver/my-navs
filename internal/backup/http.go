@@ -213,7 +213,7 @@ func (a pageHandler) backupAction(w http.ResponseWriter, r *http.Request) {
 		port, _ := strconv.Atoi(field("ssh_port"))
 		t.Hermes = &hermesSource{HermesSettings: HermesSettings{
 			Host: field("ssh_host"), Port: port, User: field("ssh_user"), Auth: field("ssh_auth"),
-			Fingerprint: field("ssh_fingerprint"), Home: field("hermes_home"), Command: field("hermes_command"),
+			Home: field("hermes_home"), Command: field("hermes_command"),
 		}}
 	case backupMariaDB:
 		port, _ := strconv.Atoi(field("mariadb_port"))
@@ -237,17 +237,14 @@ func (a pageHandler) backupAction(w http.ResponseWriter, r *http.Request) {
 		}
 		t.Credential = saved.Credential
 		t.SealedCredentials = saved.SealedCredentials
-		if t.Hermes != nil && saved.Hermes != nil && t.Hermes.identity() == saved.Hermes.identity() {
-			t.Hermes.SealedSecret = saved.Hermes.SealedSecret
+		if h, old := t.Hermes, saved.Hermes; h != nil && old != nil && r.PostForm.Get("ssh_secret") == "" &&
+			h.Host == old.Host && h.Port == old.Port && h.User == old.User && h.Auth == old.Auth {
+			h.Fingerprint = old.Fingerprint
+			h.SealedSecret = old.SealedSecret
 		}
 		if t.MariaDB != nil && saved.MariaDB != nil &&
 			t.MariaDB.Host == saved.MariaDB.Host && t.MariaDB.Port == saved.MariaDB.Port && t.MariaDB.User == saved.MariaDB.User {
 			t.MariaDB.SealedPassword = saved.MariaDB.SealedPassword
-		}
-	}
-	if h := t.Hermes; h != nil {
-		if secret := r.PostForm.Get("ssh_secret"); secret != "" {
-			h.SealedSecret = a.service.cipher.Seal(nil, nil, []byte(secret), []byte(h.identity()))
 		}
 	}
 	if action == "test_hermes" {
@@ -268,6 +265,9 @@ func (a pageHandler) backupAction(w http.ResponseWriter, r *http.Request) {
 	}
 	if password := r.PostForm.Get("mariadb_password"); t.MariaDB != nil && password != "" {
 		t.MariaDB.SealedPassword = a.service.cipher.Seal(nil, nil, []byte(password), []byte(mariaDBPasswordContext))
+	}
+	if err == nil && t.Hermes != nil {
+		err = a.service.prepareHermes(r.Context(), t.Hermes, r.PostForm.Get("ssh_secret"))
 	}
 	if err == nil {
 		err = a.service.validate(t)

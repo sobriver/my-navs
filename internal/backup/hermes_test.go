@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -53,10 +54,25 @@ func TestHermesTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	signer, key := testSSHKey(t)
+	cfg := &ssh.ServerConfig{NoClientAuth: true}
+	cfg.AddHostKey(signer)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		conn, err := listener.Accept()
+		if err == nil {
+			defer conn.Close()
+			conn.SetDeadline(time.Now().Add(5 * time.Second))
+			ssh.NewServerConn(conn, cfg)
+		}
+	}()
 	page, action := service.Handlers("test", func(w http.ResponseWriter, status int, _ string, _ any) { w.WriteHeader(status) })
 	form := url.Values{"action": {"save"}, "type": {"hermes"}, "name": {"Hermes"}, "provider": {"oss"}, "bucket": {"private-bucket"}, "region": {"cn-shanghai"}, "class": {"standard"},
 		"storage_dir": {"hermes"}, "prefix": {"backup"}, "cron": {"0 3 * * *"}, "keep": {"2"}, "access_key_id": {"oss-id"}, "secret_access_key": {"oss-key"},
-		"ssh_host": {"192.168.1.2"}, "ssh_user": {"alice"}, "ssh_port": {"22"}, "ssh_auth": {"key"}, "ssh_secret": {key}, "ssh_fingerprint": {ssh.FingerprintSHA256(signer.PublicKey())}}
+		"ssh_host": {"127.0.0.1"}, "ssh_user": {"alice"}, "ssh_port": {strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)}, "ssh_auth": {"key"}, "ssh_secret": {key}}
 	post := func(status int) {
 		t.Helper()
 		w := httptest.NewRecorder()
@@ -68,12 +84,16 @@ func TestHermesTask(t *testing.T) {
 		}
 	}
 	post(303)
+	listener.Close() // Edits and copies that reuse credentials must work offline.
 	saved, err := service.task(1)
 	if err != nil || saved.Hermes == nil {
 		t.Fatal("missing hermes config", err)
 	}
 	if _, err := service.hermesAuth(saved.Hermes); err != nil {
 		t.Fatal(err)
+	}
+	if saved.Hermes.Fingerprint != ssh.FingerprintSHA256(signer.PublicKey()) {
+		t.Fatal("host key was not learned automatically")
 	}
 	var raw []byte
 	if err := service.db.QueryRow("SELECT config FROM backup_tasks WHERE id=1").Scan(&raw); err != nil {
@@ -85,18 +105,19 @@ func TestHermesTask(t *testing.T) {
 	w := httptest.NewRecorder()
 	page(w, httptest.NewRequest("GET", "/admin/backups?format=json&edit=1", nil))
 	data := w.Body.String()
-	if !strings.Contains(data, "\"HasSecret\":true") || strings.Contains(data, "Sealed") || strings.Contains(data, "PRIVATE KEY") {
+	if !strings.Contains(data, "\"HasSecret\":true") || strings.Contains(data, "Sealed") || strings.Contains(data, "PRIVATE KEY") || strings.Contains(data, "Fingerprint") {
 		t.Fatal("unsafe or incomplete client view")
 	}
 	for _, k := range []string{"ssh_secret", "access_key_id", "secret_access_key"} {
 		form.Del(k)
 	}
 	form.Set("id", "1")
+	form.Set("ssh_fingerprint", "ignored legacy value")
 	post(303)
 	form.Set("id", "0")
 	form.Set("copy_from", "1")
 	post(303)
-	for field, value := range map[string]string{"ssh_fingerprint": "", "ssh_host": "other", "ssh_port": "2022", "ssh_user": "other", "ssh_auth": "password", "hermes_command": "/bin/sh", "hermes_home": "../home"} {
+	for field, value := range map[string]string{"ssh_host": "other", "ssh_port": "2022", "ssh_user": "other", "ssh_auth": "password", "hermes_command": "/bin/sh", "hermes_home": "../home"} {
 		old := form.Get(field)
 		form.Set(field, value)
 		post(400)
@@ -165,8 +186,8 @@ func TestHermesSSH(t *testing.T) {
 	h := &hermesSource{HermesSettings: HermesSettings{Host: "127.0.0.1", Port: listener.Addr().(*net.TCPAddr).Port, User: "alice", Home: "/srv/hermes", Auth: "password"}}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	probe, err := h.run(ctx, nil, nil)
-	if err != nil || probe.Fingerprint != ssh.FingerprintSHA256(signer.PublicKey()) {
+	_, err = h.connect(ctx, nil)
+	if err != nil || h.Fingerprint != ssh.FingerprintSHA256(signer.PublicKey()) {
 		t.Fatal("probe", err)
 	}
 	h.Fingerprint = "SHA256:wrong"
@@ -174,7 +195,7 @@ func TestHermesSSH(t *testing.T) {
 	if _, err = h.run(ctx, auth, nil); err == nil || attempts.Load() != 0 {
 		t.Fatal("untrusted server received credentials")
 	}
-	h.Fingerprint = probe.Fingerprint
+	h.Fingerprint = ssh.FingerprintSHA256(signer.PublicKey())
 	var out bytes.Buffer
 	result, err := h.run(ctx, auth, &out)
 	if err != nil || result != report || out.String() != payload || attempts.Load() != 1 {

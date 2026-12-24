@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	_ "embed"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,12 +23,13 @@ import (
 var hermesRemote string
 
 type HermesSettings struct {
-	Host, User, Auth, Fingerprint, Home, Command string
-	Port                                         int
+	Host, User, Auth, Home, Command string
+	Port                            int
 }
 
 type hermesSource struct {
 	HermesSettings
+	Fingerprint  string
 	SealedSecret []byte
 }
 
@@ -66,9 +66,8 @@ func (b *Service) hermesAuth(h *hermesSource) (ssh.AuthMethod, error) {
 	if err := h.validate(); err != nil {
 		return nil, err
 	}
-	digest, err := base64.RawStdEncoding.DecodeString(strings.TrimPrefix(h.Fingerprint, "SHA256:"))
-	if err != nil || len(digest) != sha256.Size || "SHA256:"+base64.RawStdEncoding.EncodeToString(digest) != h.Fingerprint {
-		return nil, errors.New("请测试连接并核对 SSH 主机的 SHA256 指纹")
+	if len(h.SealedSecret) == 0 || h.Fingerprint == "" {
+		return nil, errors.New("请填写 SSH 登录凭证，连接信息变化后需重新填写")
 	}
 	secret, err := b.cipher.Open(nil, nil, h.SealedSecret, []byte(h.identity()))
 	if err != nil || len(secret) == 0 {
@@ -85,7 +84,6 @@ func (b *Service) hermesAuth(h *hermesSource) (ssh.AuthMethod, error) {
 }
 
 type hermesReport struct {
-	Fingerprint                      string
 	Version, Home, Command           string
 	Size                             int64
 	SHA256                           string
@@ -108,17 +106,33 @@ func (r hermesReport) summary() string {
 	return s
 }
 
+// Pin the SSH host key when new credentials are supplied. Never send an
+// existing encrypted credential to a newly discovered server.
+func (b *Service) prepareHermes(ctx context.Context, h *hermesSource, secret string) error {
+	if err := h.validate(); err != nil {
+		return err
+	}
+	if secret == "" {
+		return nil
+	}
+	if _, err := h.connect(ctx, nil); err != nil {
+		return err
+	}
+	h.SealedSecret = b.cipher.Seal(nil, nil, []byte(secret), []byte(h.identity()))
+	return nil
+}
+
 func (b *Service) testHermes(w http.ResponseWriter, r *http.Request, h *hermesSource) {
 	var report hermesReport
-	var auth ssh.AuthMethod
-	err := h.validate()
-	if err == nil && h.Fingerprint != "" {
-		auth, err = b.hermesAuth(h)
-	}
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+	err := b.prepareHermes(ctx, h, r.PostForm.Get("ssh_secret"))
 	if err == nil {
-		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
-		defer cancel()
-		report, err = h.run(ctx, auth, nil)
+		var auth ssh.AuthMethod
+		auth, err = b.hermesAuth(h)
+		if err == nil {
+			report, err = h.run(ctx, auth, nil)
+		}
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -129,24 +143,22 @@ func (b *Service) testHermes(w http.ResponseWriter, r *http.Request, h *hermesSo
 	json.NewEncoder(w).Encode(report)
 }
 
-func (h *hermesSource) run(ctx context.Context, auth ssh.AuthMethod, w io.Writer) (report hermesReport, err error) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
-	defer cancel()
+// With no auth, stop at the host key exchange before sending any credentials.
+func (h *hermesSource) connect(ctx context.Context, auth ssh.AuthMethod) (*ssh.Client, error) {
 	addr := net.JoinHostPort(h.Host, strconv.Itoa(h.Port))
 	dialer := net.Dialer{Timeout: 10 * time.Second}
 	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return report, errors.New("无法连接 SSH，请检查地址、端口及容器网络")
+		return nil, errors.New("无法连接 SSH，请检查地址、端口及容器网络")
 	}
-	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
 	conn.SetDeadline(time.Now().Add(15 * time.Second))
 	var observed string
 	cfg := &ssh.ClientConfig{User: h.User, HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
 		observed = ssh.FingerprintSHA256(key)
-		if observed != h.Fingerprint {
-			return errors.New("SSH 主机指纹未确认")
+		if auth == nil || observed != h.Fingerprint {
+			return errors.New("停止 SSH 握手")
 		}
 		return nil
 	}}
@@ -155,17 +167,30 @@ func (h *hermesSource) run(ctx context.Context, auth ssh.AuthMethod, w io.Writer
 	}
 	c, channels, requests, err := ssh.NewClientConn(conn, addr, cfg)
 	if err != nil {
-		if observed != "" && h.Fingerprint == "" && auth == nil {
-			return hermesReport{Fingerprint: observed}, nil
+		conn.Close()
+		if observed != "" && auth == nil {
+			h.Fingerprint = observed
+			return nil, nil
 		}
 		if observed != "" && observed != h.Fingerprint {
-			return report, errors.New("SSH 主机指纹不匹配，已中止连接，请核实服务器身份")
+			return nil, errors.New("SSH 服务器身份已变化，连接已中止。请核实服务器，确认无误后重新输入 SSH 凭证并保存")
 		}
-		return report, errors.New("SSH 握手或认证失败，请检查用户名、凭证及 SSH 服务")
+		return nil, errors.New("SSH 握手或认证失败，请检查用户名、凭证及 SSH 服务")
 	}
 	conn.SetDeadline(time.Time{})
-	client := ssh.NewClient(c, channels, requests)
+	return ssh.NewClient(c, channels, requests), nil
+}
+
+func (h *hermesSource) run(ctx context.Context, auth ssh.AuthMethod, w io.Writer) (report hermesReport, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	defer cancel()
+	client, err := h.connect(ctx, auth)
+	if err != nil {
+		return report, err
+	}
 	defer client.Close()
+	stop := context.AfterFunc(ctx, func() { client.Close() })
+	defer stop()
 	session, err := client.NewSession()
 	if err != nil {
 		return report, errors.New("无法创建 SSH 会话")
