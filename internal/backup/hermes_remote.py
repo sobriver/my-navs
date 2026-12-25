@@ -1,4 +1,4 @@
-"""Sent over SSH to python3 -I - with source and executable set on stdin."""
+"""Sent over SSH to python3 -I - with source, executable and mode set on stdin."""
 import hashlib
 import json
 import os
@@ -155,6 +155,17 @@ def verify(archive, expected):
     return clean
 
 
+def cli_version(cmd, env, temp):
+    # Cosmetic only. Older launchers can reject --version or print it to stderr.
+    try:
+        result = subprocess.run([cmd, "--version"], env=env, cwd=temp, timeout=5,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    match = re.search(rb"\d+\.\d+(?:\.\d+)?", result.stdout) if result.returncode == 0 else None
+    return match.group().decode() if match else ""
+
+
 def run(temp):
     global phase
     phase = "home"
@@ -162,30 +173,41 @@ def run(temp):
     if not (home / "config.yaml").is_file():
         raise FileNotFoundError()
     phase = "cli"
+    # Preserve the account's HOME for user-installed launchers and Python tools.
+    # Only the Hermes data root is redirected to the staged configuration.
+    local_bin = Path.home() / ".local/bin"
     candidates = [executable] if executable else [
-        shutil.which("hermes"), Path.home() / ".local/bin/hermes",
+        shutil.which("hermes"), local_bin / "hermes", home / "bin/hermes",
         home / "hermes-agent/.hermes/bin/hermes", home / "hermes-agent/venv/bin/hermes",
+        home / "hermes-agent/.venv/bin/hermes",
     ]
     cmd = next(str(p) for p in candidates if p and Path(p).is_absolute()
                and Path(p).is_file() and os.access(p, os.X_OK))
     dest = temp / ".hermes"
     dest.mkdir()
-    # Isolate home-relative credential stores, CLI side effects and profile selection.
-    env = dict(os.environ, HOME=str(temp), HERMES_HOME=str(dest), NO_COLOR="1")
+    env = dict(os.environ, HERMES_HOME=str(dest), NO_COLOR="1")
+    env["PATH"] = os.pathsep.join([env.get("PATH") or os.defpath, str(local_bin)])
     env.pop("HERMES_PROFILE", None)
-    phase = "version"
-    version = subprocess.check_output([cmd, "--version"], env=env, cwd=temp,
-                                      stderr=subprocess.DEVNULL, timeout=20)
-    match = re.search(rb"\d+\.\d+(?:\.\d+)?", version)
-    report = {"Version": match.group().decode() if match else "已检测", "Home": str(home), "Command": cmd}
+    report = {"Home": str(home), "Command": cmd}
     phase = "stage"
     expected = stage(home, dest, report)
     phase = "backup"
     archive = temp / "backup.zip"
-    subprocess.run([cmd, "backup", "-o", str(archive)], env=env, cwd=temp, check=True,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
+    try:
+        subprocess.run([cmd, "backup", "-o", str(archive)], env=env, cwd=temp, check=True,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
+    except (FileNotFoundError, PermissionError, subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
+        # Never relay CLI output: it can contain credentials or configuration.
+        report["Error"] = {FileNotFoundError: "interpreter", PermissionError: "permission",
+                           subprocess.TimeoutExpired: "timeout"}.get(type(exc), "backup")
+        if isinstance(exc, subprocess.CalledProcessError):
+            report["ExitCode"] = exc.returncode
+        print(json.dumps(report), flush=True)
+        sys.exit(1)
     phase = "zip"
     archive = verify(archive, expected)
+    if mode == "test":
+        report["Version"] = cli_version(cmd, env, temp)
     with archive.open("rb") as f:
         report["Size"] = archive.stat().st_size
         report["SHA256"] = digest(f)

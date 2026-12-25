@@ -142,7 +142,7 @@ func TestHermesSSH(t *testing.T) {
 	}
 	defer listener.Close()
 	payload := "PK\x03\x04test"
-	report := hermesReport{Version: "1.0", Home: "/srv/hermes", Command: "/usr/bin/hermes", Size: int64(len(payload)), SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(payload)))}
+	report := hermesReport{Home: "/srv/hermes", Command: "/usr/bin/hermes", Size: int64(len(payload)), SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(payload)))}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -202,6 +202,10 @@ func TestHermesSSH(t *testing.T) {
 		t.Fatal("transfer", err, result)
 	}
 	<-done
+	_, err = readHermes(strings.NewReader("{\"Error\":\"backup\",\"ExitCode\":127,\"Command\":\"/opt/bin/hermes\",\"stderr\":\"private\"}\n"), nil)
+	if err == nil || !strings.Contains(err.Error(), "127") || !strings.Contains(err.Error(), "/opt/bin/hermes") || strings.Contains(err.Error(), "private") {
+		t.Fatalf("bad CLI error message: %v", err)
+	}
 	header, _ := json.Marshal(report)
 	for _, bad := range []string{payload + "extra", payload[:4], payload[:4] + "bad!", "corrupt!"} {
 		if _, err := readHermes(strings.NewReader(string(header)+"\n"+bad), io.Discard); err == nil {

@@ -88,6 +88,7 @@ type hermesReport struct {
 	Size                             int64
 	SHA256                           string
 	Profiles                         int
+	ExitCode                         int
 	External, Plugins, NoCredentials bool
 	Error                            string
 }
@@ -198,8 +199,12 @@ func (h *hermesSource) run(ctx context.Context, auth ssh.AuthMethod, w io.Writer
 	defer session.Close()
 	// Only a fixed command goes through the login shell. JSON string arguments
 	// travel on stdin and are never interpreted by that shell.
-	args, _ := json.Marshal([]string{h.Home, h.Command})
-	session.Stdin = strings.NewReader("source, executable = " + string(args) + "\n" + hermesRemote)
+	mode := "backup"
+	if w == nil {
+		mode = "test"
+	}
+	args, _ := json.Marshal([]string{h.Home, h.Command, mode})
+	session.Stdin = strings.NewReader("source, executable, mode = " + string(args) + "\n" + hermesRemote)
 	stdout, err := session.StdoutPipe()
 	if err != nil {
 		return report, err
@@ -231,19 +236,27 @@ func readHermes(src io.Reader, w io.Writer) (hermesReport, error) {
 	}
 	if r.Error != "" {
 		messages := map[string]string{
-			"home":    "未找到可读的 Hermes config.yaml，请检查 SSH 用户及数据目录",
-			"cli":     "找不到 Hermes 命令，请填写绝对路径",
-			"version": "无法执行 Hermes，请检查安装及版本",
-			"stage":   "提取配置失败，请检查文件权限、符号链接及临时磁盘空间",
-			"backup":  "官方 hermes backup 失败，请检查版本、磁盘空间及配置",
-			"zip":     "官方 ZIP 缺失配置、内容异常或校验失败，已取消上传",
+			"home":        "未找到可读的 Hermes config.yaml，请检查 SSH 用户及数据目录",
+			"cli":         "找不到 Hermes 命令，请填写绝对路径",
+			"interpreter": "Hermes 启动器或其解释器不存在，请检查命令路径和 Python 环境",
+			"permission":  "SSH 用户无权执行 Hermes，请检查启动器和解释器权限",
+			"timeout":     "hermes backup 执行超时",
+			"stage":       "提取配置失败，请检查文件权限、符号链接及临时磁盘空间",
+			"backup":      "hermes backup 执行失败，请用同一 SSH 用户检查命令和运行环境",
+			"zip":         "官方 ZIP 缺失配置、内容异常或校验失败，已取消上传",
 		}
 		if msg := messages[r.Error]; msg != "" {
+			if r.ExitCode != 0 {
+				msg += fmt.Sprintf("（退出码 %d）", r.ExitCode)
+			}
+			if path.IsAbs(r.Command) && len(r.Command) <= 1024 && !strings.ContainsAny(r.Command, "\r\n\x00") {
+				msg += "，命令路径 " + r.Command
+			}
 			return hermesReport{}, errors.New(msg)
 		}
 		return hermesReport{}, errors.New("远端备份失败")
 	}
-	if r.Size < 4 || r.Version == "" || !path.IsAbs(r.Home) || !path.IsAbs(r.Command) {
+	if r.Size < 4 || !path.IsAbs(r.Home) || !path.IsAbs(r.Command) {
 		return r, errors.New("远端备份元数据不完整")
 	}
 	if signature, err := reader.Peek(4); err != nil || string(signature) != "PK\x03\x04" {

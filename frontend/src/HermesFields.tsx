@@ -87,7 +87,7 @@ export function HermesFields({ saved }: { saved: Task['Hermes'] }) {
       </Group>
       {error && <Alert color="red" title="测试失败">{error}</Alert>}
       {probe?.Command && <Alert color="teal" title="SSH 连接和备份校验通过">
-        <div>Hermes {probe.Version} · {probe.Command}</div>
+        <div>Hermes{probe.Version ? ` ${probe.Version}` : '（未获取版本号）'} · {probe.Command}</div>
         <div>数据目录 {probe.Home} · 附加 Profile {probe.Profiles} 个</div>
         {probe.NoCredentials && <div>未发现 .env 或 auth.json，请检查外部凭证。</div>}
         {(probe.External || probe.Plugins) && <div>新机需要具备对应的插件依赖、路径及外部服务。</div>}
